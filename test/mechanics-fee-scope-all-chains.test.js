@@ -44,3 +44,16 @@ test('launch config is shown only for same-block evidence, not a stale or mismat
  assert.match(ui.feeDetails(card).join(' '),/creator tax %2/);
  f.evidence[0].address=C;assert.doesNotMatch(ui.feeDetails(card).join(' '),/creator tax/);
 });
+
+test('report formatter retains launch fee supplementary evidence without counting a fifth metric',async()=>{
+ const {formatCard}=require('../search/server/lib/data-engine');
+ const {chain}=require('../search/server/lib/chains');
+ const launchpadFees=await fees.inspect(opt(rpcFor()));
+ const raw={fields:{},supplementary:{launchpadFees}};
+ const context={address:A,block};
+ const out=formatCard('mechanics',raw,chain('robinhood'),context);
+ assert.equal(Object.keys(out.fields).length,4);
+ assert.equal(out.supplementary.launchpadFees.value.creatorTaxBps,'200');
+ const wrong=formatCard('mechanics',raw,chain('robinhood'),{address:A,block:'0x124'});
+ assert.equal(wrong.supplementary.launchpadFees.value,null);
+});
