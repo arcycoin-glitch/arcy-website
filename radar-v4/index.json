@@ -2,6 +2,36 @@
  "schema": "arcy-radar-v4-snapshot-index/1",
  "revisions": [
   {
+   "generatedAt": "2026-11-28T20:25:08.146Z",
+   "engineCommit": "1455bf9ac362739dd3131a1301f77a955bbc0d29",
+   "sections": {
+    "arc": {
+     "status": "BUILT",
+     "asOf": "2026-11-28T20:20:53.499Z",
+     "shown": 10,
+     "carriedForward": false
+    },
+    "ethereum": {
+     "status": "BUILT",
+     "asOf": "2026-11-28T20:20:57.389Z",
+     "shown": 10,
+     "carriedForward": false
+    },
+    "robinhood": {
+     "status": "BUILT",
+     "asOf": "2026-11-28T20:20:52.678Z",
+     "shown": 10,
+     "carriedForward": false
+    },
+    "pons": {
+     "status": "BUILT",
+     "asOf": "2026-11-28T20:20:52.678Z",
+     "shown": 10,
+     "carriedForward": false
+    }
+   }
+  },
+  {
    "generatedAt": "2026-11-28T18:22:49.754Z",
    "engineCommit": "1455bf9ac362739dd3131a1301f77a955bbc0d29",
    "sections": {
