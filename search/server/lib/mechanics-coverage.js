@@ -40,7 +40,8 @@ async function enrich(options){
   block:options.block,chainId:chain(options.network).chainId});
  const card=supplement(extra?{...qualified,supplementary:{...(qualified?.supplementary||{}),...extra}}:qualified,options.network);
  // Inert unless the Risk Engine public flag is explicitly enabled; reads only a signed worker snapshot, never RPC.
- return require('./mechanics-risk-evidence').attach(attributeFees(card,options),{network:options.network,address:options.address,env:options.env||process.env,reader:options.riskReader||null});
+ const attributed=await require('./mechanics-pons-fees').attach(attributeFees(card,options),options);
+ return require('./mechanics-risk-evidence').attach(attributed,{network:options.network,address:options.address,env:options.env||process.env,reader:options.riskReader||null});
 }
 function attributeFees(card,{network,address,block}){
  const cfg=chain(network);

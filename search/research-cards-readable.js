@@ -103,27 +103,29 @@
   const vals={Alış:n('Buy'),Satış:n('Sell'),Transfer:n('Transfer')};
   const found=Object.entries(vals).filter(([,v])=>v!==null);
   const pos=found.filter(([,v])=>v>0);
-  let t=found.length?(pos.length?pos.map(([k,v])=>k+' %'+v).join(', ')+' vergi kesiliyor: işlem başına bu oran kadar token kaybedilir.':'Ölçülen işlem türlerinde vergi %0.'):'Vergi değeri kaynakta yapılandırılmış biçimde yok.';
+  let t=found.length?(pos.length?pos.map(([k,v])=>k+' %'+v).join(', ')+' vergi oranı raporlanıyor; uygulama biçimi incelenen kanıta bağlıdır.':'İncelenen kapsamda vergi %0; toplam işlem maliyetinin sıfır olduğu anlamına gelmez.'):'Vergi değeri kaynakta yapılandırılmış biçimde yok.';
   const missing=Object.entries(vals).filter(([,v])=>v===null).map(([k])=>k);
   if(found.length&&missing.length)t+=' '+missing.join(', ')+' vergisi raporlanmadı.';
   if(/NOT VERIFIED/i.test(s))t+=' DEX / hook ücretleri doğrulanmadı.';
+  else t+=' Harici havuz, router ve hook ücretleri ayrıca değerlendirilmelidir.';
   return [st,t];
  }
  function mint(f){
   const st=stateOf(f);if(st==='NOT_VERIFIED')return [st,'Yeni token basma (mint) yetkisi doğrulanamadı. İncelenmemiş olması güvenli olduğu anlamına gelmez.'];
   const s=String(f.value);
   if(/^NONE|No current minter|No direct mint/i.test(s)){
-   let t='İncelenen kaynakta aktif bir mint yolu bulunmadı; arz bu kontrat üzerinden artırılamıyor görünüyor.';
+   let t='İncelenen kaynakta aktif bir mint yolu bulunmadı; bu sonuç yalnızca incelenen token koduna aittir.';
    if(/admin can grant/i.test(s))t='Şu an mint yetkisi olan adres yok, ancak yönetici bu yetkiyi verebilir.';
    if(/upgradeable/i.test(s))t+=' Kontrat yükseltilebilir olduğu için bu durum ileride değişebilir.';
    return [st,t];
   }
+  if(!/mint|issuance|supply/i.test(s))return ['NOTE','Mint durumunun kapsamı kaynak kanıtından ayrıca incelenmeli.'];
   return [st,'Yeni token basılabilir. Arz artışı mevcut sahipleri sulandırabilir; yetkinin kimde olduğu ve sınırı ayrıca incelenmeli.'];
  }
  function owner(f){
   const st=stateOf(f);if(st==='NOT_VERIFIED')return [st,'Sahip / yönetici (owner / admin) kontrolü doğrulanamadı. Yetki olup olmadığı bilinmiyor.'];
   const s=String(f.value);
-  if(/renounced|^NONE DETECTED|^No token owner/i.test(s))return [st,'Token üzerinde sahip veya yönetici yetkisi tespit edilmedi'+(/renounced/i.test(s)?' (sahiplik devredilmiş / renounce edilmiş)':'')+'. Bu, yalnızca incelenen yetki yolları için geçerlidir.'];
+  if(/renounced|^NONE DETECTED|^No token owner/i.test(s))return [st,'Token üzerinde sahip veya yönetici yetkisi tespit edilmedi'+(/renounced/i.test(s)?' (sahiplik devredilmiş / renounce edilmiş)':'')+'. Bu, yalnızca incelenen yetki yolları için geçerlidir. Launchpad, hook, havuz ve diğer harici yönetim yetkileri ayrıca doğrulanmalıdır.'];
   return [st,'Kontratı yönetebilen bir yetki var (yukarıdaki değer). Bu yetki parametreleri değiştirebilir; kimin elinde olduğu ve zaman kilidi olup olmadığı incelenmeli.'];
  }
  function proxy(arch,ownerF,mintF){
@@ -148,6 +150,46 @@
   const st=stateOf(f);if(st==='NOT_VERIFIED')return [st,'Kontrat mimarisi doğrulanamadı.'];
   return [st,'Kontratın yapısı (proxy olup olmadığı, hangi şablon) zincir üstü kod veya doğrulanmış kaynakla incelendi.'];
  }
+
+ // Render the existing evidence ledger without turning an unknown external fee
+ // into zero. Rates are configuration/route-specific, not effective trade cost.
+ function feeDetails(card){
+  const f=card?.fields?.tradingTaxes,proofs=Array.isArray(f?.evidence)?f.evidence:[];
+  const current=f?.freshness?.state!=='LAST_VERIFIED'&&f?.freshness?.state!=='STALE'&&!/HISTORICAL|STALE/.test(f?.status||'');
+  const ledger=current?proofs.find(e=>e?.evidenceType==='FEE_ATTRIBUTION'&&e.chainId===f.chainId&&e.block===f.freshness?.block&&typeof e.address==='string')?.fees:null;
+  const rate=(v,d)=>typeof v==='string'&&/^[0-9]{1,7}$/.test(v)&&Number(v)<=d?Number(v)*100/d:null;
+  const pct=n=>n===null?'NOT VERIFIED':'%'+String(n);
+  const lines=[];
+  const token=ledger?.TOKEN_CONTRACT_TAX;
+  if(token?.verificationStatus==='VERIFIED'&&token.value){
+   const d=Number(token.value.denominator),vals=['buy','sell','transfer'].map(k=>rate(token.value[k],d));
+   if([100,10000,1000000].includes(d)&&vals.every(v=>v!==null))lines.push('Token sözleşmesi: alış '+pct(vals[0])+' · satış '+pct(vals[1])+' · transfer '+pct(vals[2]));
+  }
+  const lp=ledger?.POOL_SWAP_FEE,hook=ledger?.HOOK_FEE;
+  if(lp?.verificationStatus==='VERIFIED'&&Number(lp.value?.denominator)===1000000){
+   const n=rate(lp.value.rate,1000000);if(n!==null)lines.push('İncelenen havuz LP ücreti: '+pct(n));
+  }
+  if(hook?.verificationStatus==='VERIFIED'&&Number(hook.value?.denominator)===10000){
+   const b=rate(hook.value.ordinaryBuy,10000),s=rate(hook.value.ordinarySell,10000);
+   if(b!==null&&s!==null)lines.push('İncelenen hook (koşullu): alış '+pct(b)+' · satış '+pct(s));
+  }
+  const launch=card?.supplementary?.launchpadFees,v=launch?.value,pe=launch?.evidence?.[0];
+  if(current&&launch?.status==='GETTER_REPORTED'&&launch.chainId===4663&&f?.chainId===4663&&pe?.chainId===4663&&pe.block===launch.freshness?.block&&pe.block===f.freshness?.block&&proofs.some(e=>e?.chainId===4663&&e.block===pe.block&&e.address===pe.address)){
+   if(v?.version==='v2'){
+    const b=rate(v.baseFeeBps,10000),t=rate(v.creatorTaxBps,10000);
+    if(b!==null&&t!==null)lines.push('pons v2 yapılandırması: standart '+pct(b)+' · creator tax '+pct(t));
+    const ordinary=rate(v.ordinaryCurveFeeBps,10000);
+    if(v.phase===0&&ordinary!==null)lines.push('Bonding curve olağan ücret oranı: '+pct(ordinary)+' (açılış vergisi hariç)');
+    const h=rate(v.hookFeeBps,10000);
+    if(v.phase===2&&h!==null)lines.push('Mezuniyet sonrası hook politika oranı: '+pct(h)+' (gerçek swap ücreti doğrulanmadı)');
+   }else if(v?.version==='v1'){
+    const n=rate(v.poolFeeMillionths,1000000);if(n!==null)lines.push('pons v1 factory havuz ücret ayarı: '+pct(n));
+   }
+  }
+  lines.push('Toplam alış/satış maliyeti: NOT VERIFIED (işlem rotası, harici ücretler, slippage ve gas dahil değildir).');
+  return lines;
+ }
+
  function mechanics(card){
   const F=card?.fields||{},box=el('section','arcy-rc-panel');box.lang='tr';box.setAttribute('aria-label','Kontrat mekaniği özeti');
   box.append(el('h3','arcy-rc-title','Kısaca: kontrat nasıl çalışıyor?'));
@@ -162,7 +204,7 @@
    ['Kontrat mimarisi',architecture(F.contractArchitecture),F.contractArchitecture]];
   for(const [label,[state,text],field] of rows)box.append(line(label,state,text,present(field)?field.value:null));
   const unverified=[['tradingTaxes','Vergiler'],['mintCapability','Mint'],['ownerAdmin','Owner / admin'],['contractArchitecture','Mimari']].filter(([k])=>!present(F[k]));
-  const extra=[];if(present(F.tradingTaxes)&&/NOT VERIFIED/i.test(String(F.tradingTaxes.value)))extra.push('DEX / hook ücretleri');
+  const extra=['Toplam işlem maliyeti ve harici yönetim yetkileri'];if(present(F.tradingTaxes)&&/NOT VERIFIED/i.test(String(F.tradingTaxes.value)))extra.push('DEX / hook ücretleri');
   const u=el('div','arcy-rc-unverified');
   u.append(el('p','arcy-rc-subtitle','Doğrulanamayan mekanikler'));
   if(unverified.length||extra.length){const ul=el('ul','arcy-rc-roles');
@@ -190,13 +232,21 @@
    'Kontrat mekanikleri · Ayrıntılı açıklamaları göster');
   disclosure.append(summary,id==='holders'?holders(card):mechanics(card));
   disclosure.open=false;
+  if(id==='mechanics'){
+   const scope=el('div','arcy-rc-panel');scope.setAttribute('aria-label','Fee and authority scope');
+   scope.append(el('p','arcy-rc-subtitle','İşlem ücretleri ve yetki kapsamı'));
+   for(const text of feeDetails(card))scope.append(el('p','arcy-rc-text',text));
+   scope.append(el('p','arcy-rc-muted','Mint / Owner sonuçları incelenen token koduna aittir; harici kontrol ve gelecekteki yükseltme yetkileri bu sonuçla kanıtlanmaz.'));
+   const statusNode=section.querySelector(':scope > .statusLine');
+   if(statusNode)statusNode.before(scope);else section.append(scope);
+  }
   const status=section.querySelector(':scope > .statusLine');
   if(status)status.before(disclosure);
   else section.append(disclosure);
  }
  function scan(){for(const s of document.querySelectorAll('#cards section.card[data-card-id]'))enhance(s);}
- if(NODE){if(typeof module==='object'&&module.exports)module.exports={stateOf,taxes,mint,owner,proxy,pause,concentrationText,roleLabel,holders,mechanics};return;}
- window.ARCYResearchCardsReadable={stateOf,taxes,mint,owner,proxy,pause,concentrationText,roleLabel,holders,mechanics};
+ if(NODE){if(typeof module==='object'&&module.exports)module.exports={stateOf,taxes,mint,owner,proxy,pause,concentrationText,roleLabel,holders,mechanics,feeDetails};return;}
+ window.ARCYResearchCardsReadable={stateOf,taxes,mint,owner,proxy,pause,concentrationText,roleLabel,holders,mechanics,feeDetails};
  scan();
  const root=document.getElementById('cards')||document.documentElement;
  new MutationObserver(()=>scan()).observe(root,{childList:true,subtree:true});
