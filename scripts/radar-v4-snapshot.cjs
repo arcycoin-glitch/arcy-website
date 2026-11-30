@@ -44,7 +44,7 @@ async function main(){
  const s=await sections();
  const rpc={arc:require('../search/server/lib/arc-rpc').rpc,robinhood:require('../search/server/lib/robinhood-rpc').rpc,ethereum:require('../search/server/lib/eth').rpc};
  // Discovery breadth: DEX Screener reads are batched (30 contracts per call), so these caps cost a few requests, no RPC.
- const limits={universeMaxByNetwork:{arc:90,ethereum:90,robinhood:200},ponsLedgerMarket:true,ponsLedgerMarketMax:30,
+ const limits={universeMaxByNetwork:{arc:150,ethereum:90,robinhood:200},ponsLedgerMarket:true,ponsLedgerMarketMax:30,
   unregisteredOnchain:Number(process.env.RADAR_V4_ONCHAIN_PER_NETWORK||6),rpcPerNetwork:Number(process.env.RADAR_V4_RPC_PER_NETWORK||900),
   httpPerRun:Number(process.env.RADAR_V4_HTTP_PER_RUN||200),concurrency:1,maxCandidatesPerNetwork:60,crossCheckFetcher:global.fetch,universeFetcher:global.fetch};
  // V6: provider OHLCV (bounded, cached on the data branch) for the compression engine, and live re-check of reviewed official pages.
