@@ -14,8 +14,8 @@ const OUT=args.out||'market-verify/snapshot.json',TOTAL_MS=Number(process.env.MA
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 // Paced per chain with bounded retry on rate limits / transient transport errors (never on RPC semantic errors).
 const transient=e=>/429|rate|limit exceeded|timeout|ECONNRESET|socket|fetch failed|HTTP 5\d\d/i.test(String(e?.message||e?.code||''))&&!/range|exceeds|too many results/i.test(String(e?.message||''));
-function paced(rpc,ms){let chain=Promise.resolve();
- const once=(m,p)=>{const run=chain.then(()=>rpc(m,p));chain=run.catch(()=>{}).then(()=>sleep(ms));return run;};
+function paced(rpc,ms,deadline){let chain=Promise.resolve();
+ const once=(m,p)=>{const run=chain.then(()=>{if(Date.now()>=deadline)throw Object.assign(Error('Snapshot deadline'),{code:'ONCHAIN_TIMEOUT'});return rpc(m,p);});chain=run.catch(()=>{}).then(()=>sleep(ms));return run;};
  return async(m,p)=>{for(let i=0;;i++){try{return await once(m,p);}catch(e){if(i>=4||!transient(e))throw e;await sleep(1500*2**i);}}};}
 async function tokens(){
  const out=new Map();
@@ -32,14 +32,15 @@ async function tokens(){
  const prev=await S.load({now:t0}).catch(()=>null);
  const checkpointPath=outage?args.resume:null;
  let checkpoint=null;
- if(checkpointPath&&fs.existsSync(checkpointPath)){
-  const raw=fs.readFileSync(checkpointPath,'utf8');
+ const inputCheckpoint=checkpointPath&&fs.existsSync(checkpointPath)?checkpointPath:outage&&args.seed&&fs.existsSync(args.seed)?args.seed:null;
+ if(inputCheckpoint){
+  const raw=fs.readFileSync(inputCheckpoint,'utf8');
   if(raw.length>2000000)throw Error('OUTAGE_CHECKPOINT_TOO_LARGE');
   checkpoint=JSON.parse(raw);
-  if(!S.valid(checkpoint,t0)||checkpoint.stats?.providerOutage!==true||!Array.isArray(checkpoint.resume?.targets))throw Error('INVALID_OUTAGE_CHECKPOINT');
+  if(!S.valid(checkpoint,t0)||checkpoint.stats?.providerOutage!==true||(checkpoint.resume&&!Array.isArray(checkpoint.resume.targets)))throw Error('INVALID_OUTAGE_CHECKPOINT');
  }
  const subject=t=>t.network+':'+t.address;
- const targets=checkpoint?.resume.targets||await tokens();
+ const targets=checkpoint?.resume?.targets||await tokens();
  if(targets.length>200||targets.some(t=>! /^(arc|ethereum|robinhood):0x[0-9a-f]{40}$/.test(subject(t)))||
   new Set(targets.map(subject)).size!==targets.length)throw Error('INVALID_MARKET_TARGETS');
  const entries={},stats={tokens:targets.length,verified:0,reasons:{},calls:0};
@@ -99,7 +100,7 @@ async function tokens(){
     let acc=0;const cover=[];for(const x of ranked){cover.push(x);acc+=x.v;if(acc/total>=S.COVERAGE_MIN)break;}
     if(acc/total<S.COVERAGE_MIN)rec.volumeReason='PROVIDER_VOLUME_COVERAGE_INCOMPLETE';
     else{
-     const rpc=rpcs[t.network]||=paced(M.rpcFor(t.network),PACE[t.network]||200);
+     const rpc=rpcs[t.network]||=paced(M.rpcFor(t.network),PACE[t.network]||200,deadline);
      const scoped={volume24h:{value:acc,evidence:[{pairs:cover.map(x=>x.pool)}]}};
      const r=await MV.inspect(t.network,t.address,scoped,{rpc,usdOf:a=>M.quoteUsd(a,{ethRpc:eth,now:Date.now()}),durable:true,resolveHistorical,maxPools:30,maxCalls:1500,timeoutMs:180000});
      stats.calls+=r.profile.calls||0;
@@ -120,7 +121,7 @@ async function tokens(){
    const now=new Date().toISOString(),known=new Map((registry[key]?.pools||[]).map(x=>[String(x.pool).toLowerCase(),x]));
    const seenProvider=(rec._providerPools||[]);delete rec._providerPools;
    for(const p of seenProvider)known.set(p,{pool:p,source:'provider',firstSeen:known.get(p)?.firstSeen||now,lastSeen:now});
-   const rpc=rpcs[t.network]||=paced(M.rpcFor(t.network),PACE[t.network]||200);
+   const rpc=rpcs[t.network]||=paced(M.rpcFor(t.network),PACE[t.network]||200,deadline);
    if(MD.supported(t.network)){const d=await MD.discover(t.network,t.address,(to,data)=>rpc('eth_call',[{to,data},'latest']));
     for(const x of d.pools)known.set(x.pool,{pool:x.pool,source:'factory',protocol:x.protocol,firstSeen:known.get(x.pool)?.firstSeen||now,lastSeen:now});}
    const keep=[...known.values()].filter(x=>Date.now()-Date.parse(x.lastSeen)<=S.REGISTRY_MAX_AGE_MS).sort((a,b)=>Date.parse(b.lastSeen)-Date.parse(a.lastSeen)).slice(0,30);
@@ -143,6 +144,7 @@ async function tokens(){
     else rec.volumeDiscoveredReason=String(r.profile.reason||'VOLUME_REGISTRY_FAILED').slice(0,80);
    }
   }catch(e){rec.volumeDiscoveredReason=String(e.code||'VOLUME_REGISTRY_JOB_FAILED').slice(0,80);}
+  if(Date.now()>=deadline){delete entries[key];processed--;next=key;break;}
   rec.computedAt=new Date().toISOString();
   if(rec.volumeReason)stats.reasons[rec.volumeReason.replace(/ \(.*/,'')]=(stats.reasons[rec.volumeReason.replace(/ \(.*/,'')]||0)+1;
   console.log('MV '+JSON.stringify({key,symbol:t.symbol,ok:Boolean(rec.volume24h),reason:rec.volumeReason||null,error:rec.volumeError||null,value:rec.volume24h?Math.round(rec.volume24h.value):null}));

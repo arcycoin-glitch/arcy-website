@@ -75,6 +75,7 @@ jobs:
     if: (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.outage_only)
     permissions:
       contents: read
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 22
     steps:
@@ -83,15 +84,24 @@ jobs:
         with:
           node-version: '22'
       - uses: actions/cache/restore@v4
+        id: outage-checkpoint
         with:
           path: out/market-verify/outage-checkpoint.json
           key: market-outage-v1-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: market-outage-v1-${{ github.sha }}-
+      - uses: actions/download-artifact@v4
+        if: steps.outage-checkpoint.outputs.cache-matched-key == ''
+        continue-on-error: true
+        with:
+          github-token: ${{ github.token }}
+          run-id: 46444431713
+          name: market-verify-provider-outage
+          path: out/market-verify/seed
       - name: Measure chain-only coverage with DEX market reads disabled
         env:
           MARKET_VERIFY_PROVIDER_OUTAGE: '1'
           MARKET_VERIFY_BUDGET_MS: '900000'
-        run: node scripts/market-verify-snapshot.cjs --out out/market-verify/outage.json --resume out/market-verify/outage-checkpoint.json
+        run: node scripts/market-verify-snapshot.cjs --out out/market-verify/outage.json --resume out/market-verify/outage-checkpoint.json --seed out/market-verify/seed/outage.json
       - uses: actions/cache/save@v4
         with:
           path: out/market-verify/outage-checkpoint.json
