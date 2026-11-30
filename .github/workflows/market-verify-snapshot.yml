@@ -14,6 +14,10 @@ on:
         description: Continue the provider outage measurement using its checkpoint
         type: boolean
         default: false
+      resume_run_id:
+        description: Previous outage workflow run ID to resume across refs
+        type: string
+        required: false
   push:
     branches: [main]
     paths:
@@ -90,18 +94,22 @@ jobs:
           key: market-outage-v1-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: market-outage-v1-${{ github.sha }}-
       - uses: actions/download-artifact@v4
-        if: steps.outage-checkpoint.outputs.cache-matched-key == ''
-        continue-on-error: true
+        if: inputs.resume_run_id != '' || steps.outage-checkpoint.outputs.cache-matched-key == ''
+        continue-on-error: ${{ inputs.resume_run_id == '' }}
         with:
           github-token: ${{ github.token }}
-          run-id: 46444431713
+          run-id: ${{ inputs.resume_run_id || '46444431713' }}
           name: market-verify-provider-outage
-          path: out/market-verify/seed
+          path: ${{ inputs.resume_run_id != '' && 'out/market-verify/manual-resume' || 'out/market-verify/seed' }}
       - name: Measure chain-only coverage with DEX market reads disabled
         env:
           MARKET_VERIFY_PROVIDER_OUTAGE: '1'
           MARKET_VERIFY_BUDGET_MS: '900000'
-        run: node scripts/market-verify-snapshot.cjs --out out/market-verify/outage.json --resume out/market-verify/outage-checkpoint.json --seed out/market-verify/seed/outage.json
+        run: |
+          if [ -f out/market-verify/manual-resume/outage.json ]; then
+            cp out/market-verify/manual-resume/outage.json out/market-verify/outage-checkpoint.json
+          fi
+          node scripts/market-verify-snapshot.cjs --out out/market-verify/outage.json --resume out/market-verify/outage-checkpoint.json --seed out/market-verify/seed/outage.json
       - uses: actions/cache/save@v4
         with:
           path: out/market-verify/outage-checkpoint.json
@@ -110,3 +118,4 @@ jobs:
         with:
           name: market-verify-provider-outage
           path: out/market-verify/outage.json
+          overwrite: true
