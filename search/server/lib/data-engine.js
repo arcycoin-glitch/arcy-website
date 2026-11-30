@@ -53,8 +53,17 @@ function formatCard(cardId,raw,cfg,context){
  };
  const fields=Object.fromEntries(keys.map(key=>[key,checked(visible[key])]));
  // Mechanics V5 supplementary Transfer Restrictions: same identity/block validation, never part of the 4-field tally.
- const supplementary=cardId==='mechanics'&&raw?.supplementary?.transferRestrictions&&typeof raw.supplementary.transferRestrictions==='object'?
-  {transferRestrictions:checked(raw.supplementary.transferRestrictions)}:null;
+ const supplementary=cardId==='mechanics'&&raw?.supplementary?Object.fromEntries(
+  ['transferRestrictions','launchpadFees'].filter(k=>raw.supplementary[k]&&typeof raw.supplementary[k]==='object').map(k=>{
+   const input=raw.supplementary[k];
+   if(k==='launchpadFees'){
+    const p=input.evidence?.[0];
+    if(!context||cfg.chainId!==4663||p?.chainId!==4663||p.block!==context.block||p.address?.toLowerCase()!==context.address.toLowerCase()||input.freshness?.block!==context.block)
+     return [k,missing('Launch fee evidence does not match this token/block.','SOURCE_IDENTITY_MISMATCH',cfg.id)];
+   }
+   return [k,checked(input)];
+  })
+ ):null;
  const statuses=Object.values(fields).map(x=>x.dataState);
  const count=statuses.filter(s=>s==='DATA_FOUND').length;
  const holderCandidates=[];
