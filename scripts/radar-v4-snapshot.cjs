@@ -56,6 +56,8 @@ async function main(){
  if(ofPath&&fs.existsSync(ofPath)){try{const d=JSON.parse(fs.readFileSync(ofPath,'utf8'));if(d?.version==='arcy-official-cache-1'&&d.entries&&typeof d.entries==='object')
   for(const [k,e] of Object.entries(d.entries))if(/^\d+:0x[0-9a-f]{40}$/.test(k)&&e?.dossier?.source==='BUILDER_LIVE_CHECK'&&Number.isFinite(Date.parse(e.at)))ofCache[k]=e;}catch{}}
  limits.officialCache=ofCache;
+ const arcPoolAccess=require('../lib/radar-v2/sources').geckoAccess(process.env);
+ if(arcPoolAccess.mode==='demo'||arcPoolAccess.mode==='keyless'&&process.env.RADAR_OHLCV_KEYLESS==='1')limits.arcPoolAccess=arcPoolAccess;
  limits.ohlcv=oh.fn||undefined;limits.ohlcvMax=Number(process.env.RADAR_OHLCV_PER_NETWORK||10);limits.officialFetcher=global.fetch;
  // V8: verified critical risk veto, evidence-calibrated opportunity priority, up to 10 visible candidates per network.
  limits.customFilter=process.env.RADAR_CUSTOM_FILTER_ENABLED==='true';
@@ -78,7 +80,7 @@ limits.ohlcvHasCached=(network,row)=>Boolean(ohCache.entries[NETWORKS[network].c
  const snap=S.merge(previous,S.build(result,s.out,{commit:process.env.GITHUB_SHA||null}),{requireRankVersion:limits.customFilter?require('../lib/radar-v2/intel/custom-filter').VERSION:null});
  const historyRemoved=S.applyMemory(snap,result.marketMemory);
  snap.marketMemoryStatus={version:MM.VERSION,status:memoryStatus,contracts:Object.keys(result.marketMemory.entries).length,carriedRowsRemovedByHistory:historyRemoved};
- snap.run={sectionTiming:s.timing,elapsedMs:Date.now()-t0,peakRssMb:Math.round(process.resourceUsage().maxRSS/1024),limits:{...limits,ponsLaunchLedger:Array.isArray(limits.ponsLaunchLedger)?limits.ponsLaunchLedger.length:0,ponsMembership:Boolean(limits.ponsMembership),ohlcv:Boolean(limits.ohlcv),officialCache:Object.keys(ofCache).length,officialFetcher:true,crossCheckFetcher:true,universeFetcher:true}};
+ snap.run={sectionTiming:s.timing,elapsedMs:Date.now()-t0,peakRssMb:Math.round(process.resourceUsage().maxRSS/1024),limits:{...limits,arcPoolAccess:limits.arcPoolAccess?.mode||null,ponsLaunchLedger:Array.isArray(limits.ponsLaunchLedger)?limits.ponsLaunchLedger.length:0,ponsMembership:Boolean(limits.ponsMembership),ohlcv:Boolean(limits.ohlcv),officialCache:Object.keys(ofCache).length,officialFetcher:true,crossCheckFetcher:true,universeFetcher:true}};
  snap.run.sectionHealth=Object.fromEntries(Object.keys(require('../lib/radar-v2/sources').NETWORKS).map(n=>[n,{
   intakeOk:s.out[n]?.ok===true,http:s.timing[n]?.http||null,error:s.timing[n]?.error||null,
   engineSource:result.networks[n]?.source?.status||'NO_ENGINE_RESULT',sourceRadarAsOf:snap.sections[n]?.sourceRadarAsOf||null,
