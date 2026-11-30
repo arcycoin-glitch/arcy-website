@@ -10,7 +10,7 @@ assert.equal(before.rows.length,after.rows.length,'Benchmark sample count change
 assert.ok(before.rows.length>=30,'Insufficient sample size');
 const FIELDS=['tradingTaxes','mintCapability','ownerAdmin','contractArchitecture','transferRestrictions'];
 const key=r=>r.chain+'|'+r.address.toLowerCase()+'|'+(r.group||'');
-const seen=new Set();const PROBE_BUDGET=2,SIBLING_BUDGET=3,REVIEWED_BUDGET=8,CUSTOM_ROLE_BUDGET=20,RESTRICTION_BUDGET=2,BINDING_BUDGET=8,budgets={binding:0,bindingContracts:0,authority:0,authoritySource:0,probe:0,sibling:0,reference:0,reviewed:0,customRole:0,restriction:0,probeContracts:0,siblingContracts:0,reviewedContracts:0,customRoleContracts:0,restrictionContracts:0};const stats=Object.fromEntries(FIELDS.map(f=>[f,{before:0,after:0,gain:0}]));let customRoleEvidenceBefore=0,customRoleEvidenceAfter=0;
+const seen=new Set();let accountedPons=0;const PROBE_BUDGET=2,SIBLING_BUDGET=3,REVIEWED_BUDGET=8,CUSTOM_ROLE_BUDGET=20,RESTRICTION_BUDGET=2,BINDING_BUDGET=8,budgets={binding:0,bindingContracts:0,authority:0,authoritySource:0,probe:0,sibling:0,reference:0,reviewed:0,customRole:0,restriction:0,probeContracts:0,siblingContracts:0,reviewedContracts:0,customRoleContracts:0,restrictionContracts:0};const stats=Object.fromEntries(FIELDS.map(f=>[f,{before:0,after:0,gain:0}]));let customRoleEvidenceBefore=0,customRoleEvidenceAfter=0;
 for(let i=0;i<before.rows.length;i++){
  const b=before.rows[i],a=after.rows[i],id=key(b);
  assert.equal(key(a),id,'Sample order/identity changed');
@@ -87,6 +87,7 @@ for(let i=0;i<before.rows.length;i++){
  budgets.authority+=auth;budgets.authoritySource+=authSource;
  const probe=a.net.augProbe||0,siblingCalls=a.net.augSibling||0,reference=a.net.augReference||0,reviewed=a.net.augReviewed||0,customRole=a.net.augCustomRole||0,restriction=a.net.augRestriction||0,binding=(a.net.augBinding||0)+(a.net.augBindingSource||0);
  const pons=a.net.augPons||0,reads=a.ponsReads||[];
+ accountedPons+=pons;
  assert.equal(pons,reads.length,'PONS request accounting mismatch for '+id);
  if(pons){
   const {PONS}=require('../lib/radar-v2/sources'),keccak=require('../lib/keccak');
@@ -134,10 +135,12 @@ for(let i=0;i<before.rows.length;i++){
 for(const category of ['goplus','explorer','other','replayMiss']){
  assert.ok((after.net[category]||0)<=(before.net[category]||0),'Request/replay regression: '+category);
 }
-assert.ok(after.net.rpc-(after.net.augProbe||0)-(after.net.augSibling||0)-(after.net.augReviewed||0)-(after.net.augCustomRole||0)-(after.net.augRestriction||0)-(after.net.augBinding||0)-(after.net.augAuthority||0)<=before.net.rpc,'Request/replay regression: rpc');
+assert.equal(after.net.augPons||0,accountedPons,'Aggregate PONS accounting mismatch');
+assert.equal(before.net.augPons||0,0);
+assert.ok(after.net.rpc-accountedPons-(after.net.augProbe||0)-(after.net.augSibling||0)-(after.net.augReviewed||0)-(after.net.augCustomRole||0)-(after.net.augRestriction||0)-(after.net.augBinding||0)-(after.net.augAuthority||0)<=before.net.rpc,'Request/replay regression: rpc');
 assert.ok(after.net.sourcify-(after.net.augReference||0)-(after.net.augBindingSource||0)-(after.net.augAuthoritySource||0)<=before.net.sourcify,'Request/replay regression: sourcify');
 assert.equal(before.net.augProbe||0,0,'BEFORE must not use budgeted requests');assert.equal(before.net.augSibling||0,0);assert.equal(before.net.augReference||0,0);assert.equal(before.net.augReviewed||0,0);assert.equal(before.net.augCustomRole||0,0);assert.equal(before.net.augRestriction||0,0);assert.equal(before.net.augBinding||0,0);assert.equal(before.net.augBindingSource||0,0);
 assert.equal(before.net.augAuthority||0,0);assert.equal(before.net.augAuthoritySource||0,0);
 const summary={samples:before.rows.length,coverage:stats,customRoleEvidence:{before:customRoleEvidenceBefore,after:customRoleEvidenceAfter,gain:customRoleEvidenceAfter-customRoleEvidenceBefore},budgets,requests:{before:before.net,after:after.net},replayComplete:before.net.replayMiss===0&&after.net.replayMiss===0};
-console.log('PAIRED_MECHANICS_GATE PASS '+JSON.stringify(summary));
+console.log('PAIRED_MECHANICS_GATE PASS '+JSON.stringify({...summary,accountedPons}));
 if(!summary.replayComplete)console.warn('WARNING: missing recorded responses were fail-closed; the replay is not complete. No live fallback was used.');
