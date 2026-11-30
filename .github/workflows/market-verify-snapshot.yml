@@ -33,6 +33,7 @@ on:
       - '.github/workflows/market-verify-snapshot.yml'
 permissions:
   contents: write
+  actions: read
 concurrency:
   group: market-verify-snapshot-${{ github.event_name == 'pull_request' && github.head_ref || 'main' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -50,10 +51,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          github-token: ${{ github.token }}
+          run-id: 46463237850
+          name: market-verify-provider-outage
+          path: out/market-verify/pool-key-seed
       - name: Build snapshot
         env:
           MARKET_VERIFY_BUDGET_MS: '2700000'
-        run: node scripts/market-verify-snapshot.cjs --out out/market-verify/snapshot.json
+        run: node scripts/market-verify-snapshot.cjs --out out/market-verify/snapshot.json --key-seed out/market-verify/pool-key-seed/outage.json
       - name: Publish to data-only branch (main only)
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:

@@ -49,7 +49,7 @@ function volumeField(doc,network,token,primary,{now=Date.now()}={}){
 const A40=/^0x[0-9a-f]{40}$/;
 function v4KeyFor(doc,network,id){
  const k=doc?.v4Keys?.[network+':'+String(id).toLowerCase()];
- if(!k||![k.currency0,k.currency1,k.hooks].every(a=>typeof a==='string'&&A40.test(a))||!Number.isInteger(k.fee)||!Number.isInteger(k.tickSpacing))return null;
+ if(!k||![k.currency0,k.currency1,k.hooks].every(a=>typeof a==='string'&&A40.test(a))||!Number.isInteger(k.fee)||!Number.isInteger(k.tickSpacing)||k.fee<0||k.fee>0xffffff||Math.abs(k.tickSpacing)>0x800000||k.tickSpacing===0x800000)return null;
  return {currency0:k.currency0,currency1:k.currency1,fee:k.fee,tickSpacing:k.tickSpacing,hooks:k.hooks};
 }
 // Provider-independent record (#367): 24h volume + same-block TVL over the token's persisted REGISTRY pool list (factory-discovered and

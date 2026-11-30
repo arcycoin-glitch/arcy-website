@@ -66,6 +66,9 @@ test('snapshot publishes only registry-scoped, hash-proved PoolKeys from this ru
  const previous = { v4Keys: { ['arc:' + id]: key, ['arc:' + wrong]: key, ['robinhood:' + id]: key } };
  O._reset();
  assert.deepEqual(O.snapshotV4Keys(registry, previous), { ['arc:' + id]: key });
+ assert.deepEqual(O.snapshotV4Keys({}, previous, { retainPrevious: true }), {
+  ['arc:' + id]: key, ['robinhood:' + id]: key
+ });
  O._seedKey('arc', id, key);
  assert.deepEqual(O.snapshotV4Keys(registry, null), { ['arc:' + id]: key });
  O._reset();

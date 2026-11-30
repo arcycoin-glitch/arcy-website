@@ -306,7 +306,7 @@ function startVolume(network,token,primary,{rpc,usdOf}){
  volRunning.set(key,job);volQueues.set(network,job.then(()=>{},()=>{}));return job;
 }
 function _volume(){return {cache:volCache,running:volRunning};}
-function snapshotV4Keys(registry,previous){
+function snapshotV4Keys(registry,previous,{retainPrevious=false}={}){
  const {v4KeyFor}=require('./market-verify-snapshot'),keys={};
  for(const [subject,entry] of Object.entries(registry)){
   const network=subject.split(':',1)[0];
@@ -318,6 +318,16 @@ function snapshotV4Keys(registry,previous){
    if(!key||poolId(key)!==id)continue;
    const {currency0,currency1,fee,tickSpacing,hooks}=key;
    keys[network+':'+id]={currency0,currency1,fee,tickSpacing,hooks};
+  }
+ }
+ if(retainPrevious){
+  let retained=0;
+  for(const identity of Object.keys(previous?.v4Keys||{})){
+   if(retained>=512)break;
+   const [network,id,extra]=identity.split(':');
+   if(extra!==undefined||!Object.hasOwn(V4,network)||!ID.test(id||''))continue;
+   const key=v4KeyFor(previous,network,id);
+   if(key&&poolId(key)===id){keys[identity]??=key;retained++;}
   }
  }
  return keys;

@@ -39,6 +39,15 @@ async function tokens(){
   checkpoint=JSON.parse(raw);
   if(!S.valid(checkpoint,t0)||checkpoint.stats?.providerOutage!==true||(checkpoint.resume&&!Array.isArray(checkpoint.resume.targets)))throw Error('INVALID_OUTAGE_CHECKPOINT');
  }
+ const keySeedPath=!outage&&args['key-seed'];
+ const keySeed=keySeedPath&&fs.existsSync(keySeedPath)?JSON.parse(fs.readFileSync(keySeedPath,'utf8')):null;
+ if(keySeed&&(!S.valid(keySeed,t0)||keySeed.stats?.providerOutage!==true))throw Error('INVALID_POOL_KEY_SEED');
+ const keySources={v4Keys:{...keySeed?.v4Keys,...prev?.v4Keys,...checkpoint?.v4Keys}};
+ const verifiedKeys=M.snapshotV4Keys({},keySources,{retainPrevious:true});
+ for(const [identity,key] of Object.entries(verifiedKeys)){
+  const [network,id]=identity.split(':');
+  M._seedKey(network,id,key);
+ }
  const subject=t=>t.network+':'+t.address;
  const targets=checkpoint?.resume?.targets||await tokens();
  if(targets.length>200||targets.some(t=>! /^(arc|ethereum|robinhood):0x[0-9a-f]{40}$/.test(subject(t)))||
@@ -55,6 +64,7 @@ async function tokens(){
  const rpcs={},eth=M.rpcFor('ethereum');
  const attempted=new Set(),attempts={};
  stats.providerOutage=outage;
+ stats.validatedPriorPoolKeys=Object.keys(verifiedKeys).length;
  const resolveHistorical=async({network,rpc,id,head,deployment})=>{
   const key=network+':'+id;
   if(attempted.has(key)||(attempts[network]||0)>=8)return null;
@@ -75,15 +85,6 @@ async function tokens(){
  };
  const registry={};
  for(const source of [prev,checkpoint])for(const [k,v] of Object.entries(source?.registry||{}))if(v&&Array.isArray(v.pools))registry[k]=v; // checkpoint: carried over even for tokens not reached this run
- for(const [subject,pools] of Object.entries(registry)){
-  const network=subject.split(':',1)[0];
-  if(!M.V4[network])continue;
-  for(const item of pools.pools){
-   if(!/^0x[0-9a-f]{64}$/.test(item?.pool||''))continue;
-   const key=S.v4KeyFor(checkpoint,network,item.pool);
-   if(key)M._seedKey(network,item.pool,key);
-  }
- }
  const DROP=/^(POOL_DOES_NOT_CONTAIN_TOKEN|POOL_KIND_UNSUPPORTED|POOL_ID_INVALID|V4_|POOL_KIND_AMBIGUOUS)/;
  for(const t of list){
   if(Date.now()>=deadline){next=subject(t);break;}
@@ -161,9 +162,8 @@ async function tokens(){
  stats.coverageByNetwork=coverageByNetwork;
  stats.discovered=measured.filter(e=>e.volumeDiscovered).length;
  stats.sameBlockLiquidity=measured.filter(e=>Number.isFinite(e.volumeDiscovered?.evidence?.[0]?.liquidityAtToBlockUsd)).length;
- const keySources={v4Keys:{...prev?.v4Keys,...checkpoint?.v4Keys}};
  const resume=outage?{targets,pending:targets.length-measured.length}:{next};
- const doc={schema:S.SCHEMA,generatedAt:new Date().toISOString(),engineCommit:process.env.GITHUB_SHA||null,elapsedMs:Date.now()-t0,stats,entries,registry,resume,v4Keys:M.snapshotV4Keys(registry,keySources)};
+ const doc={schema:S.SCHEMA,generatedAt:new Date().toISOString(),engineCommit:process.env.GITHUB_SHA||null,elapsedMs:Date.now()-t0,stats,entries,registry,resume,v4Keys:M.snapshotV4Keys(registry,{v4Keys:verifiedKeys},{retainPrevious:true})};
  if(!S.valid(doc,Date.now()))throw Error('INVALID_SNAPSHOT');
  for(const file of [OUT,checkpointPath].filter(Boolean)){
   fs.mkdirSync(path.dirname(file),{recursive:true});
