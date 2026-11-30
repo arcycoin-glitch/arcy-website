@@ -177,7 +177,7 @@
   if(current&&launch?.status==='GETTER_REPORTED'&&launch.chainId===4663&&f?.chainId===4663&&pe?.chainId===4663&&pe.block===launch.freshness?.block&&pe.block===f.freshness?.block&&proofs.some(e=>e?.chainId===4663&&e.block===pe.block&&e.address===pe.address)){
    if(v?.version==='v2'){
     const b=rate(v.baseFeeBps,10000),t=rate(v.creatorTaxBps,10000);
-    if(b!==null&&t!==null)lines.push('pons v2 yapılandırması: standart '+pct(b)+' · creator tax '+pct(t));
+    lines.push('pons v2 yapılandırması: standart '+(b===null?'NOT VERIFIED':pct(b))+' · creator tax '+(t===null?'NOT VERIFIED':pct(t)));
     const ordinary=rate(v.ordinaryCurveFeeBps,10000);
     if(v.phase===0&&ordinary!==null)lines.push('Bonding curve olağan ücret oranı: '+pct(ordinary)+' (açılış vergisi hariç)');
     const h=rate(v.hookFeeBps,10000);

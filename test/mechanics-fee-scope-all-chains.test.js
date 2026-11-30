@@ -26,6 +26,19 @@ test('pons v2 reports exact launch configuration but not a universal execution f
  assert.equal(f.value.ordinaryCurveFeeBps,'300');assert.equal(f.value.totalExecutionFeeStatus,'NOT_VERIFIED');
  const g=await fees.inspect(opt(rpcFor({phase:2})));assert.equal(g.value.ordinaryCurveFeeBps,null);assert.equal(g.value.hookFeeBps,'100');
 });
+test('an unavailable curve getter leaves its rate and the sum unknown while preserving other configuration',async()=>{
+ const rpc=rpcFor();
+ for(const [method,missing,known] of [['feeBps()','baseFeeBps','creatorTaxBps'],['creatorTaxBps()','creatorTaxBps','baseFeeBps']]){
+  const f=await fees.inspect(opt((name,params)=>{
+   if(params[0].to===B&&params[0].data===sel(method))throw Error('unavailable');
+   return rpc(name,params);
+  }));
+  assert.equal(f.value[missing],null);
+  assert.match(f.value[known],/^(100|200)$/);
+  assert.equal(f.value.hookFeeBps,'100');
+  assert.equal(f.value.ordinaryCurveFeeBps,null);
+ }
+});
 test('wrong identity, mismatch, excessive fees and non-Robinhood fail closed',async()=>{
  for(const p of [{bad:true},{curveTax:201},{base:10001},{tax:1001}])assert.equal(await fees.inspect(opt(rpcFor(p))),null);
  assert.equal(await fees.inspect({...opt(()=>{throw Error('no calls')}),network:'ethereum'}),null);

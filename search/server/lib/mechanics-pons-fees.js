@@ -17,7 +17,7 @@ async function inspect({network,address:token,block,rpc}){
  token=address(token);
  if(network!=='robinhood'||!token||!/^0x[0-9a-f]+$/i.test(block||'')||typeof rpc!=='function')return null;
  const context={chainId:4663,network,address:token,block,provider:'Robinhood Chain RPC'};
- const stamp=recorder(context),call=(to,sig,a='')=>rpc('eth_call',[{to,data:selector(sig)+a},block]);
+ const stamp=recorder(context),call=async(to,sig,a='')=>rpc('eth_call',[{to,data:selector(sig)+a},block]);
  const settled=await Promise.allSettled(PONS.factories.map(f=>call(f,'getLaunchedToken(address)',arg(token))));
  const candidates=[];
  for(let i=0;i<settled.length;i++){
@@ -45,11 +45,13 @@ async function inspect({network,address:token,block,rpc}){
  const values=await Promise.allSettled([call(curve,'feeBps()'),call(curve,'creatorTaxBps()'),call(factory,'getLaunchFeePolicy(address)',arg(token))]);
  const read=i=>values[i].status==='fulfilled'?values[i].value:null;
  const baseFee=readUint(read(0)),curveTax=readUint(read(1));
- if(!rate(baseFee,10000)||!rate(curveTax,1000)||curveTax!==creatorTax||baseFee+curveTax>10000n)return null;
+ if(baseFee!==null&&!rate(baseFee,10000)||curveTax!==null&&(!rate(curveTax,1000)||curveTax!==creatorTax))return null;
+ const ordinary=baseFee!==null&&curveTax!==null?baseFee+curveTax:null;
+ if(ordinary!==null&&ordinary>10000n)return null;
  const policy=read(2),hookFee=typeof policy==='string'&&/^0x[0-9a-f]{320}$/i.test(policy)?uint(word(policy,3)):null;
- const v={...base,curve,baseFeeBps:baseFee.toString(),creatorTaxBps:curveTax.toString(),
+ const v={...base,curve,baseFeeBps:baseFee?.toString()??null,creatorTaxBps:curveTax?.toString()??null,
   poolFeeMillionths:poolFee.toString(),hookFeeBps:rate(hookFee,10000)?hookFee.toString():null,
-  ordinaryCurveFeeBps:launch.phase===0?(baseFee+curveTax).toString():null,
+  ordinaryCurveFeeBps:launch.phase===0&&ordinary!==null?ordinary.toString():null,
   openingTaxStatus:'NOT_VERIFIED',feeBasis:'PINNED_LAUNCH_CONFIGURATION'};
  return make(v,'GETTER_REPORTED','Official factory launch record + curve feeBps()/creatorTaxBps() + optional launch fee policy');
 }
