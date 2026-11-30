@@ -56,3 +56,17 @@ test('persisted PoolKeys: validated shape, re-proved by hash before use, a poiso
   await assert.rejects(O.v4Key(id, { network: 'arc', rpc, call, block: '0x1' }));
   O._seedKey('arc', id, k); assert.equal((await O.v4Key(id, { network: 'arc', rpc, call, block: '0x1' })).fee, 3000); O._reset();
 });
+
+
+test('snapshot publishes only registry-scoped, hash-proved PoolKeys from this run or the prior snapshot', () => {
+ const O = require('../search/server/lib/market-onchain');
+ const key = { currency0: '0x' + '11'.repeat(20), currency1: '0x' + '22'.repeat(20), fee: 3000, tickSpacing: 60, hooks: '0x' + '00'.repeat(20) };
+ const id = O.poolId(key), wrong = '0x' + '33'.repeat(32);
+ const registry = { ['arc:' + key.currency0]: { pools: [{ pool: id }, { pool: wrong }] } };
+ const previous = { v4Keys: { ['arc:' + id]: key, ['arc:' + wrong]: key, ['robinhood:' + id]: key } };
+ O._reset();
+ assert.deepEqual(O.snapshotV4Keys(registry, previous), { ['arc:' + id]: key });
+ O._seedKey('arc', id, key);
+ assert.deepEqual(O.snapshotV4Keys(registry, null), { ['arc:' + id]: key });
+ O._reset();
+});

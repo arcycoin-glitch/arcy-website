@@ -300,6 +300,22 @@ function startVolume(network,token,primary,{rpc,usdOf}){
  volRunning.set(key,job);volQueues.set(network,job.then(()=>{},()=>{}));return job;
 }
 function _volume(){return {cache:volCache,running:volRunning};}
+function snapshotV4Keys(registry,previous){
+ const {v4KeyFor}=require('./market-verify-snapshot'),keys={};
+ for(const [subject,entry] of Object.entries(registry)){
+  const network=subject.split(':',1)[0];
+  if(!V4[network])continue;
+  for(const pool of entry.pools){
+   const id=pool?.pool;
+   if(typeof id!=='string'||!ID.test(id))continue;
+   const key=poolKeys.get(network+id)||v4KeyFor(previous,network,id);
+   if(!key||poolId(key)!==id)continue;
+   const {currency0,currency1,fee,tickSpacing,hooks}=key;
+   keys[network+':'+id]={currency0,currency1,fee,tickSpacing,hooks};
+  }
+ }
+ return keys;
+}
 function _seedKey(network,id,k){if(poolId(k)===id)poolKeys.set(network+id,{...k,resolvedVia:k.resolvedVia||'seeded hash-proven PoolKey'});}
 function _reset(){cache.clear();poolKeys.clear();volCache.clear();volRunning.clear();volQueues.clear();}
-module.exports={_seedKey,_volume,volumeEnabled,VERSION,V4,FEEDS,QUOTES,NATIVE,SOURCE,TOLERANCE,MAX_CALLS,inspect,v4Key,rpcFor,namehash,readPool,poolId,fromSqrt,quoteUsd,enabled,_reset};
+module.exports={snapshotV4Keys,_seedKey,_volume,volumeEnabled,VERSION,V4,FEEDS,QUOTES,NATIVE,SOURCE,TOLERANCE,MAX_CALLS,inspect,v4Key,rpcFor,namehash,readPool,poolId,fromSqrt,quoteUsd,enabled,_reset};
