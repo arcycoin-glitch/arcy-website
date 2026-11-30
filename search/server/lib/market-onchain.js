@@ -114,17 +114,19 @@ async function v4Key(id,{network,rpc,call,block}){
    if(poolId(c)===id){k=c;via='PositionManager.poolKeys(bytes25)';}
   }
  }catch(e){if(e.code==='ONCHAIN_BUDGET_EXHAUSTED'||e.code==='ONCHAIN_TIMEOUT')throw e;}
- if(!k){ // 2) persisted PoolKey from the durable snapshot (resolved offline by bounded historical search); re-proved by hash, never trusted
-  try{const S=require('./market-verify-snapshot'),c=S.v4KeyFor(await S.load({}),network,id);if(c&&poolId(c)===id){k=c;via='persisted PoolKey (durable snapshot), keccak256(abi.encode(PoolKey)) == poolId';}}catch{}
- }
  if(!k){
-  let logs;try{logs=await rpc('eth_getLogs',[{address:v.poolManager,topics:[INITIALIZE,id],fromBlock:'0x0',toBlock:block}]);}catch(e){if(e.code==='ONCHAIN_BUDGET_EXHAUSTED'||e.code==='ONCHAIN_TIMEOUT')throw e;throw code('V4_POOL_KEY_UNAVAILABLE');}
-  if(!Array.isArray(logs)||logs.length!==1)throw code('V4_POOL_KEY_UNAVAILABLE',{logs:Array.isArray(logs)?logs.length:null});
-  const l=logs[0],d=words(l.data);
-  if(String(l.address).toLowerCase()!==v.poolManager||l.removed||String(l.topics?.[1]).toLowerCase()!==id)throw code('V4_POOL_KEY_UNAVAILABLE');
-  k={currency0:addrOf(l.topics[2]),currency1:addrOf(l.topics[3]),fee:Number(d[0]&0xffffffn),tickSpacing:Number(signed(d[1],24)),hooks:'0x'+(d[2]&((1n<<160n)-1n)).toString(16).padStart(40,'0')};
-  if(poolId(k)!==id)throw code('V4_POOL_KEY_HASH_MISMATCH');
-  via='PoolManager Initialize log';
+  let logs;try{logs=await rpc('eth_getLogs',[{address:v.poolManager,topics:[INITIALIZE,id],fromBlock:'0x0',toBlock:block}]);}catch(e){if(e.code==='ONCHAIN_BUDGET_EXHAUSTED'||e.code==='ONCHAIN_TIMEOUT')throw e;}
+  if(Array.isArray(logs)&&logs.length===1){
+   const l=logs[0],d=words(l.data);
+   if(String(l.address).toLowerCase()!==v.poolManager||l.removed||String(l.topics?.[1]).toLowerCase()!==id)throw code('V4_POOL_KEY_UNAVAILABLE');
+   k={currency0:addrOf(l.topics[2]),currency1:addrOf(l.topics[3]),fee:Number(d[0]&0xffffffn),tickSpacing:Number(signed(d[1],24)),hooks:'0x'+(d[2]&((1n<<160n)-1n)).toString(16).padStart(40,'0')};
+   if(poolId(k)!==id)throw code('V4_POOL_KEY_HASH_MISMATCH');
+   via='PoolManager Initialize log';
+  }else if(!Array.isArray(logs)||logs.length===0){
+   // Preserve the successful RPC path without waiting on the snapshot host.
+   try{const S=require('./market-verify-snapshot'),c=S.v4KeyFor(await S.load({}),network,id);if(c&&poolId(c)===id){k=c;via='persisted PoolKey (durable snapshot), keccak256(abi.encode(PoolKey)) == poolId';}}catch{}
+  }
+  if(!k)throw code('V4_POOL_KEY_UNAVAILABLE',{logs:Array.isArray(logs)?logs.length:null});
  }
  k={...k,resolvedVia:via};poolKeys.set(network+id,k);return k;
 }
