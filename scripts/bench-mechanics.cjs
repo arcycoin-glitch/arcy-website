@@ -33,7 +33,7 @@ const REGRESSION=[['arc','0x73e5F588d27d6B5EC89C89c82692D1E7fECBd38b'],['arc','0
 const ETH_KNOWN=['0xdAC17F958D2ee523a2206206994597C13D831ec7','0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48','0x6B175474E89094C44Da98b954EedeAC495271d0F','0x514910771AF9Ca656af840dff83E8264EcF986CA','0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984','0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2','0x95aD61b0a150d79219dCF64E1E6Cc01f0B64C4cE','0x6982508145454Ce325dDbE47a25d4ec3d2311933','0x7Fc66500c84A76Ad7e9c93437bFc5Ac33E2DDaE9','0x9f8F72aA9304c8B593d555F12eF6589cC3A579A2','0xB8c77482e45F1F44dE1745F52C74426C631bDD52','0x4Fabb145d64652a948d72533023f6E7A623C7C53'];
 // Outbound request accounting (host-level), no payloads recorded. BENCH_REPLAY=record|replay lets two code versions see IDENTICAL provider
 // evidence (same pinned block, same RPC/Sourcify answers, same failures); replay misses return a controlled error, NEVER a live request; the paired quality gate reports misses explicitly.
-const net={rpc:0,sourcify:0,goplus:0,explorer:0,other:0,failed:0,replayHit:0,replayMiss:0,augProbe:0,augSibling:0,augReference:0,augReviewed:0,augCustomRole:0,augRestriction:0,augBinding:0,augBindingSource:0,augAuthority:0,augAuthoritySource:0};
+const net={rpc:0,sourcify:0,goplus:0,explorer:0,other:0,failed:0,replayHit:0,replayMiss:0,augProbe:0,augSibling:0,augReference:0,augReviewed:0,augCustomRole:0,augRestriction:0,augBinding:0,augBindingSource:0,augAuthority:0,augAuthoritySource:0,augPons:0};
 const MODE=process.env.BENCH_REPLAY||'off',RFILE=process.env.BENCH_REPLAY_FILE||'mechanics-replay.json';
 const REPLAYING=MODE==='replay'||MODE==='augment';
 const store=REPLAYING&&fs.existsSync(RFILE)?JSON.parse(fs.readFileSync(RFILE,'utf8')):{};
@@ -63,12 +63,30 @@ const referenceUrls=new Set((siblingModule?.FAMILIES||[]).map(f=>'https://sourci
 //  augBinding    reads made only once a legacy/EIP-1967 proxy outer source is newly reviewed-bound (mechanics-deep
 //                publishProxy + authority pass): admin-slot read, proxiableUUID, getCode/owner() of a non-sample address,
 //                and (augBindingSource) the Sourcify record of a non-sample authority address.
-let CURRENT=null;
+let CURRENT=null, CURRENT_CHAIN=null, ponsReads=[];
+const ponsFees=optional('search/server/lib/mechanics-pons-fees');
+const ponsFactories=new Set(req('lib/radar-v2/sources').PONS.factories);
+const ponsLaunchSel=keccakSel('getLaunchedToken(address)'),ponsPolicySel=keccakSel('getLaunchFeePolicy(address)');
+const ponsCurveSelectors=new Set(['feeBps()','creatorTaxBps()'].map(keccakSel));
 const LEGACY_ADMIN_SLOT='0x10d6a54a4754c8869d6886b5f5d7fbfa5b4522237ea5c60d11bc4e7a1ff9390b',PROXIABLE='0x52d1902d',OWNER_SEL='0x8da5cb5b',IMPLEMENTATION_GETTER=keccakSel('getImplementation()'),PENDING_OWNER=keccakSel('pendingOwner()');
 function budgetedKind(url,opts){
  if(MODE!=='augment')return null;
  const u=String(url?.url||url);
  const authScope=authority?.inScope()&&CURRENT;
+ const pons=ponsFees?.activeRequest();
+ if(pons&&CURRENT_CHAIN==='robinhood'&&pons.token===CURRENT&&opts?.method==='POST'){
+  let call;try{call=JSON.parse(opts.body);}catch{return null;}
+  const [request,block]=call?.params||[];
+  const {to,data}=request||{};
+  const validFactory=ponsFactories.has(to)&&(data===ponsLaunchSel+CURRENT.slice(2).padStart(64,'0')||data===ponsPolicySel+CURRENT.slice(2).padStart(64,'0'));
+  const validCurve=/^0x[0-9a-f]{40}$/.test(to||'')&&ponsCurveSelectors.has(data);
+  if(call.method==='eth_call'&&call.params.length===2&&block===pons.block&&isPinnedBlockTag(block)&&to===pons.to&&data===pons.data&&
+    (validFactory||validCurve)&&ponsReads.length<ponsFees.MAX_REQUESTS&&!ponsReads.some(r=>r.to===to&&r.data===data)){
+   ponsReads.push({to,data,block,token:CURRENT});
+   return 'augPons';
+  }
+  return null;
+ }
  if(authScope&&(!opts?.method||opts.method==='GET')&&/^https:\/\/sourcify\.dev\/server\/v2\/contract\/\d+\/0x[0-9a-f]{40}\?/i.test(u)&&!u.toLowerCase().includes(CURRENT))return 'augAuthoritySource';
  if((!opts?.method||opts.method==='GET')&&referenceUrls.has(u))return 'augReference';
  if((!opts?.method||opts.method==='GET')&&CURRENT&&/^https:\/\/sourcify\.dev\/server\/v2\/contract\/\d+\/0x[0-9a-f]{40}\?/i.test(u)&&!u.toLowerCase().includes(CURRENT))return 'augBindingSource';
@@ -132,7 +150,7 @@ const short=v=>String(v??'').replace(/\s+/g,' ').slice(0,70);
  if(process.env.BENCH_SAMPLES_ONLY==='1'){fs.writeFileSync('mechanics-samples.json',JSON.stringify(samples));console.log('samples',samples.length);return;}
  const rows=[];
  for(const s of samples){
-  const before={...net},t0=Date.now();let res=null,err=null;CURRENT=s.address.toLowerCase();
+  const before={...net},t0=Date.now();let res=null,err=null;CURRENT=s.address.toLowerCase();CURRENT_CHAIN=s.chain;ponsReads=[];
   let timer;
   try{res=await Promise.race([mechanics(s.chain,s.address),new Promise((_,r)=>{timer=setTimeout(()=>r(Error('BENCH_TIMEOUT_60S')),60000);})]);}catch(e){err=String(e.message||e).slice(0,80);}finally{clearTimeout(timer);}
   const ms=Date.now()-t0,d=Object.fromEntries(Object.keys(net).map(k=>[k,net[k]-before[k]]));
@@ -145,7 +163,7 @@ const short=v=>String(v??'').replace(/\s+/g,' ').slice(0,70);
    path:proof.delegationPath||null,diamondRoutes:proof.diamondRoutes||null,authority:proof.authorityGraph||null,forensics:proof.forensics||null,reads:proof.readBudget||null,
    privileges:(proof.observations||[]).filter(x=>x.method==='hasRole'&&x.value===true||x.method==='getRoleAdmin'||/^\w+(?:owner|pauser|blacklister)\(\)/i.test(x.method))
     .slice(0,36),failures:proof.failures?.slice(0,20)||[]}:null;
-  rows.push({...s,block:res?.block||null,err,ms,net:d,f,fails:[...fails].sort(),audit,fees,customRoleEvidence:customRoleEvidence(res?.card)});
+  rows.push({...s,block:res?.block||null,err,ms,net:d,f,fails:[...fails].sort(),audit,fees,ponsReads,launchpadFees:res?.card?.supplementary?.launchpadFees||null,customRoleEvidence:customRoleEvidence(res?.card)});
   await new Promise(r=>setTimeout(r,600));
  }
  const cov={};for(const r of rows){const c=cov[r.chain+(r.group==='pons'?'/pons':'')]||={n:0,err:0,ms:0,rpc:0,src:0,f:Object.fromEntries(FIELDS.map(k=>[k,0])),states:Object.fromEntries(FIELDS.map(k=>[k,{}]))};c.n++;if(r.err)c.err++;c.ms+=r.ms;c.rpc+=r.net.rpc;c.src+=r.net.sourcify;for(const k of FIELDS){if(r.f[k].ok)c.f[k]++;c.states[k][r.f[k].state]=(c.states[k][r.f[k].state]||0)+1;}}

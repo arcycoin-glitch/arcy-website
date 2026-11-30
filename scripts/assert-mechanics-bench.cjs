@@ -86,7 +86,25 @@ for(let i=0;i<before.rows.length;i++){
  }
  budgets.authority+=auth;budgets.authoritySource+=authSource;
  const probe=a.net.augProbe||0,siblingCalls=a.net.augSibling||0,reference=a.net.augReference||0,reviewed=a.net.augReviewed||0,customRole=a.net.augCustomRole||0,restriction=a.net.augRestriction||0,binding=(a.net.augBinding||0)+(a.net.augBindingSource||0);
- assert.ok(a.net.rpc-probe-siblingCalls-reviewed-customRole-restriction-(a.net.augBinding||0)-auth<=b.net.rpc,'New RPC usage for '+id);
+ const pons=a.net.augPons||0,reads=a.ponsReads||[];
+ assert.equal(pons,reads.length,'PONS request accounting mismatch for '+id);
+ if(pons){
+  const {PONS}=require('../lib/radar-v2/sources'),keccak=require('../lib/keccak');
+  const selector=s=>keccak(Buffer.from(s)).slice(0,10);
+  const arg=a.address.toLowerCase().slice(2).padStart(64,'0');
+  const factorySelectors=['getLaunchedToken(address)','getLaunchFeePolicy(address)'].map(s=>selector(s)+arg);
+  const curveSelectors=['feeBps()','creatorTaxBps()'].map(selector);
+  const launch=a.launchpadFees?.value;
+  assert.ok(a.chain==='robinhood'&&pons<=PONS.factories.length+3,'PONS request budget exceeded for '+id);
+  assert.equal(new Set(reads.map(r=>r.to+':'+r.data)).size,pons,'Repeated PONS request for '+id);
+  for(const r of reads){
+   assert.ok(r.block===a.block&&r.token===a.address.toLowerCase(),'Unpinned PONS request for '+id);
+   assert.ok(PONS.factories.includes(r.to)&&factorySelectors.includes(r.data)||
+    launch&&r.to===launch.curve&&curveSelectors.includes(r.data),'Unbound PONS request for '+id);
+   if(r.data===factorySelectors[1])assert.equal(r.to,launch?.factory,'Unbound launch policy for '+id);
+  }
+ }
+ assert.ok(a.net.rpc-probe-siblingCalls-reviewed-customRole-restriction-(a.net.augBinding||0)-auth-pons<=b.net.rpc,'New RPC usage for '+id);
  assert.ok(binding<=BINDING_BUDGET,'Proxy-binding read budget exceeded for '+id+' ('+binding+'>'+BINDING_BUDGET+')');
  // Eligible only where main proved delegation for an UNBOUND outer runtime and this branch binds it to reviewed source.
  // A contract that was not newly bound may only use these kinds to replace requests main ALSO made but could not replay

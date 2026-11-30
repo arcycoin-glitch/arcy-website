@@ -1,6 +1,8 @@
 'use strict';
 // Read official launch records at the report block. Configuration is not a
 // simulated swap, a total execution fee, or a full audit of the launch stack.
+const {AsyncLocalStorage}=require('node:async_hooks');
+const requestScope=new AsyncLocalStorage();
 const {PONS}=require('../../../lib/radar-v2/sources');
 const {launchObservation}=require('../../../lib/radar-v2/pons');
 const keccak=require('../../../lib/keccak');
@@ -13,11 +15,16 @@ const uint=w=>/^[0-9a-f]{64}$/i.test(w||'')?BigInt('0x'+w):null;
 const addr=w=>/^0{24}[0-9a-f]{40}$/i.test(w||'')?address('0x'+w.slice(24)):null;
 const readUint=r=>typeof r==='string'&&/^0x[0-9a-f]{64}$/i.test(r)?uint(r.slice(2)):null;
 const rate=(v,max)=>v!==null&&v>=0n&&v<=BigInt(max);
-async function inspect({network,address:token,block,rpc}){
+async function inspect({network,address:token,block,rpc,deadline=Date.now()+2200}){
  token=address(token);
  if(network!=='robinhood'||!token||!/^0x[0-9a-f]+$/i.test(block||'')||typeof rpc!=='function')return null;
  const context={chainId:4663,network,address:token,block,provider:'Robinhood Chain RPC'};
- const stamp=recorder(context),call=async(to,sig,a='')=>rpc('eth_call',[{to,data:selector(sig)+a},block]);
+ const stamp=recorder(context);
+ const call=async(to,sig,a='')=>{
+  if(Date.now()>=deadline)throw Error('Launch fee read deadline');
+  const data=selector(sig)+a;
+  return requestScope.run({token,block,to,data},()=>rpc('eth_call',[{to,data},block]));
+ };
  const settled=await Promise.allSettled(PONS.factories.map(f=>call(f,'getLaunchedToken(address)',arg(token))));
  const candidates=[];
  for(let i=0;i<settled.length;i++){
@@ -26,7 +33,7 @@ async function inspect({network,address:token,block,rpc}){
   const raw=result.value,obs=launchObservation(raw,token,version);
   if(obs.status==='MEMBER')candidates.push({factory,version,raw,launch:obs.launch});
  }
- if(candidates.length!==1)return null;
+ if(candidates.length!==1||settled.some(r=>r.status!=='fulfilled'))return null;
  const {factory,version,raw,launch}=candidates[0];
  const base={factory,version,phase:version==='v2'?launch.phase:null,creator:launch.deployer,
   sourceUrl:version==='v2'?'https://docs.ponsfamily.com/v2':'https://docs.ponsfamily.com/',
@@ -63,4 +70,4 @@ async function attach(card,options){
  try{field=await withTimeout(inspect(options),2200,'Launch fee read deadline');}catch{}
  return field?{...card,supplementary:{...card.supplementary,launchpadFees:field}}:card;
 }
-module.exports={inspect,attach};
+module.exports={inspect,attach,activeRequest:()=>requestScope.getStore(),MAX_REQUESTS:PONS.factories.length+3};
