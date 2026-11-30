@@ -29,6 +29,26 @@ async function tokens(){
 (async()=>{
  const t0=Date.now(),list=await tokens(),entries={},stats={tokens:list.length,verified:0,reasons:{},calls:0};
  const rpcs={},eth=M.rpcFor('ethereum');
+ const outage=process.env.MARKET_VERIFY_PROVIDER_OUTAGE==='1',attempted=new Set(),attempts={};
+ stats.providerOutage=outage;
+ const resolveHistorical=async({network,rpc,id,head,deployment})=>{
+  const key=network+':'+id;
+  if(attempted.has(key)||(attempts[network]||0)>=8)return null;
+  attempted.add(key);attempts[network]=(attempts[network]||0)+1;
+  stats.v4Attempted=(stats.v4Attempted||0)+1;
+  try{
+   const {resolveKey}=require('../search/server/lib/v4-creation');
+   const result=await resolveKey(rpc,{...deployment,poolId:id,head,chunk:Math.min(MV.LIMITS[network].span,1000000),windows:6,hash:M.poolId});
+   stats.v4Resolved=(stats.v4Resolved||0)+1;
+   return result;
+  }catch(error){
+   if(['ONCHAIN_BUDGET_EXHAUSTED','ONCHAIN_TIMEOUT'].includes(error.code))throw error;
+   const reason=error.code||'V4_HISTORICAL_READ_FAILED';
+   const failures=stats.v4Failures||={};
+   failures[reason]=(failures[reason]||0)+1;
+   return null;
+  }
+ };
  const prev=await S.load({now:Date.now()}).catch(()=>null),registry={};
  for(const [k,v] of Object.entries(prev?.registry||{}))if(v&&Array.isArray(v.pools))registry[k]=v; // checkpoint: carried over even for tokens not reached this run
  const DROP=/^(POOL_DOES_NOT_CONTAIN_TOKEN|POOL_KIND_UNSUPPORTED|POOL_ID_INVALID|V4_|POOL_KIND_AMBIGUOUS)/;
@@ -36,7 +56,7 @@ async function tokens(){
   if(Date.now()-t0>TOTAL_MS){stats.reasons.TOTAL_BUDGET_EXHAUSTED=(stats.reasons.TOTAL_BUDGET_EXHAUSTED||0)+1;continue;}
   const key=t.network+':'+t.address,rec={symbol:t.symbol,origin:t.origin,computedAt:null};entries[key]=rec;
   try{
-   const primary=await DEX.inspect(t.network,t.address);
+   const primary=outage?null:await DEX.inspect(t.network,t.address);
    const ev=(primary?.volume24h?.evidence||[]).find(e=>Array.isArray(e?.pairs)&&Array.isArray(e?.pairVolumeUsd)&&e.pairs.length===e.pairVolumeUsd.length);
    const total=Number(primary?.volume24h?.value);
    rec._providerPools=[...new Set((primary?.volume24h?.evidence||[]).flatMap(e=>Array.isArray(e?.pairs)?e.pairs:[]).map(x=>String(x).toLowerCase()))];
@@ -48,7 +68,7 @@ async function tokens(){
     else{
      const rpc=rpcs[t.network]||=paced(M.rpcFor(t.network),PACE[t.network]||200);
      const scoped={volume24h:{value:acc,evidence:[{pairs:cover.map(x=>x.pool)}]}};
-     const r=await MV.inspect(t.network,t.address,scoped,{rpc,usdOf:a=>M.quoteUsd(a,{ethRpc:eth,now:Date.now()}),durable:true,maxPools:30,maxCalls:1500,timeoutMs:180000});
+     const r=await MV.inspect(t.network,t.address,scoped,{rpc,usdOf:a=>M.quoteUsd(a,{ethRpc:eth,now:Date.now()}),durable:true,resolveHistorical,maxPools:30,maxCalls:1500,timeoutMs:180000});
      stats.calls+=r.profile.calls||0;
      if(r.field){
       const per=new Map(cover.map(x=>[x.pool,x.v]));
@@ -74,7 +94,7 @@ async function tokens(){
    registry[key]={pools:keep,updatedAt:now};
    if(!keep.length)rec.volumeDiscoveredReason='REGISTRY_EMPTY';
    else{
-    const usdOf=a=>M.quoteUsd(a,{ethRpc:eth,now:Date.now()}),opts={rpc,usdOf,durable:true,maxPools:30,maxCalls:1500,timeoutMs:180000,withLiquidity:true};
+    const usdOf=a=>M.quoteUsd(a,{ethRpc:eth,now:Date.now()}),opts={rpc,usdOf,durable:true,resolveHistorical,maxPools:30,maxCalls:1500,timeoutMs:180000,withLiquidity:true};
     let pools=keep.map(x=>x.pool);const excluded=[];
     let r=await MV.inspect(t.network,t.address,{volume24h:{evidence:[{pairs:pools}]}},opts);stats.calls+=r.profile.calls||0;
     if(!r.field&&DROP.test(String(r.profile.reason))&&pools.length>1){
@@ -85,7 +105,8 @@ async function tokens(){
     }
     if(r.field){r.field.evidence[0]={...r.field.evidence[0],registryPools:pools.length,registryExcluded:excluded,
      scope:'Persisted pool registry (factory-discovered and previously provider-observed pools), each re-proved on-chain; excluded pools are listed. Quote-side Swap amounts x CURRENT Chainlink quote USD; TVL read at the same pinned block. Lower bound of chain-wide volume.'};
-     rec.volumeDiscovered=r.field;stats.discovered=(stats.discovered||0)+1;}
+     rec.volumeDiscovered=r.field;stats.discovered=(stats.discovered||0)+1;
+     if(Number.isFinite(r.field.evidence[0].liquidityAtToBlockUsd))stats.sameBlockLiquidity=(stats.sameBlockLiquidity||0)+1;}
     else rec.volumeDiscoveredReason=String(r.profile.reason||'VOLUME_REGISTRY_FAILED').slice(0,80);
    }
   }catch(e){rec.volumeDiscoveredReason=String(e.code||'VOLUME_REGISTRY_JOB_FAILED').slice(0,80);}
@@ -96,5 +117,5 @@ async function tokens(){
  const doc={schema:S.SCHEMA,generatedAt:new Date().toISOString(),engineCommit:process.env.GITHUB_SHA||null,elapsedMs:Date.now()-t0,stats,entries,registry,v4Keys:M.snapshotV4Keys(registry,prev)};
  if(!S.valid(doc,Date.now()))throw Error('INVALID_SNAPSHOT');
  fs.mkdirSync(path.dirname(OUT),{recursive:true});fs.writeFileSync(OUT,JSON.stringify(doc));
- console.log('MV_SUMMARY '+JSON.stringify({...stats,elapsedMs:doc.elapsedMs}));
+ console.log('MV_SUMMARY '+JSON.stringify({...stats,processed:Object.keys(entries).length,persistedV4Keys:Object.keys(doc.v4Keys).length,elapsedMs:doc.elapsedMs}));
 })().catch(e=>{console.error(e);process.exitCode=1;});

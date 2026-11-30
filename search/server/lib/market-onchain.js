@@ -104,7 +104,7 @@ async function quoteUsd(asset,{ethRpc,now}){
 // PoolKey resolution, cheapest first; every candidate must hash to the poolId (so the source of the candidate is irrelevant):
 //  1) PositionManager.poolKeys(bytes25(poolId)) - one eth_call; PositionManager.poolManager() must equal the official PoolManager
 //  2) PoolManager Initialize log (topic1 = poolId) - only where the RPC accepts the full-range filtered query
-async function v4Key(id,{network,rpc,call,block}){
+async function v4Key(id,{network,rpc,call,block,resolveHistorical}){
  if(poolKeys.has(network+id))return poolKeys.get(network+id);
  const v=V4[network];let k=null,via=null;
  try{
@@ -125,6 +125,10 @@ async function v4Key(id,{network,rpc,call,block}){
   }else if(!Array.isArray(logs)||logs.length===0){
    // Preserve the successful RPC path without waiting on the snapshot host.
    try{const S=require('./market-verify-snapshot'),c=S.v4KeyFor(await S.load({}),network,id);if(c&&poolId(c)===id){k=c;via='persisted PoolKey (durable snapshot), keccak256(abi.encode(PoolKey)) == poolId';}}catch{}
+  }
+  if(!k&&(!Array.isArray(logs)||logs.length===0)&&resolveHistorical){
+   const historical=await resolveHistorical({network,rpc,id,head:Number(BigInt(block)),deployment:v});
+   if(historical&&poolId(historical)===id){k=historical;via='bounded historical PoolManager Initialize log';}
   }
   if(!k)throw code('V4_POOL_KEY_UNAVAILABLE',{logs:Array.isArray(logs)?logs.length:null});
  }

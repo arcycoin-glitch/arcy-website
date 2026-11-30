@@ -65,3 +65,24 @@ jobs:
         with:
           name: market-verify-snapshot
           path: out/market-verify/snapshot.json
+
+  outage:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Measure chain-only coverage with DEX market reads disabled
+        env:
+          MARKET_VERIFY_PROVIDER_OUTAGE: '1'
+          MARKET_VERIFY_BUDGET_MS: '900000'
+        run: node scripts/market-verify-snapshot.cjs --out out/market-verify/outage.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: market-verify-provider-outage
+          path: out/market-verify/outage.json
