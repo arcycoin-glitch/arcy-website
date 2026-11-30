@@ -9,6 +9,11 @@ on:
   schedule:
     - cron: '41 */3 * * *'
   workflow_dispatch:
+    inputs:
+      outage_only:
+        description: Continue the provider outage measurement using its checkpoint
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -29,7 +34,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   build:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: (github.event_name != 'workflow_dispatch' || !inputs.outage_only) && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -46,7 +51,7 @@ jobs:
           MARKET_VERIFY_BUDGET_MS: '2700000'
         run: node scripts/market-verify-snapshot.cjs --out out/market-verify/snapshot.json
       - name: Publish to data-only branch (main only)
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -67,7 +72,7 @@ jobs:
           path: out/market-verify/snapshot.json
 
   outage:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    if: (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.outage_only)
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -77,11 +82,20 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - uses: actions/cache/restore@v4
+        with:
+          path: out/market-verify/outage-checkpoint.json
+          key: market-outage-v1-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: market-outage-v1-${{ github.sha }}-
       - name: Measure chain-only coverage with DEX market reads disabled
         env:
           MARKET_VERIFY_PROVIDER_OUTAGE: '1'
           MARKET_VERIFY_BUDGET_MS: '900000'
-        run: node scripts/market-verify-snapshot.cjs --out out/market-verify/outage.json
+        run: node scripts/market-verify-snapshot.cjs --out out/market-verify/outage.json --resume out/market-verify/outage-checkpoint.json
+      - uses: actions/cache/save@v4
+        with:
+          path: out/market-verify/outage-checkpoint.json
+          key: market-outage-v1-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@v4
         with:
           name: market-verify-provider-outage

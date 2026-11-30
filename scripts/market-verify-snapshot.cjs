@@ -27,9 +27,32 @@ async function tokens(){
  return [...out.values()].map(t=>({...t,network:t.network==='pons'?'robinhood':t.network}));
 }
 (async()=>{
- const t0=Date.now(),list=await tokens(),entries={},stats={tokens:list.length,verified:0,reasons:{},calls:0};
+ const t0=Date.now(),deadline=t0+TOTAL_MS;
+ const outage=process.env.MARKET_VERIFY_PROVIDER_OUTAGE==='1';
+ const prev=await S.load({now:t0}).catch(()=>null);
+ const checkpointPath=outage?args.resume:null;
+ let checkpoint=null;
+ if(checkpointPath&&fs.existsSync(checkpointPath)){
+  const raw=fs.readFileSync(checkpointPath,'utf8');
+  if(raw.length>2000000)throw Error('OUTAGE_CHECKPOINT_TOO_LARGE');
+  checkpoint=JSON.parse(raw);
+  if(!S.valid(checkpoint,t0)||checkpoint.stats?.providerOutage!==true||!Array.isArray(checkpoint.resume?.targets))throw Error('INVALID_OUTAGE_CHECKPOINT');
+ }
+ const subject=t=>t.network+':'+t.address;
+ const targets=checkpoint?.resume.targets||await tokens();
+ if(targets.length>200||targets.some(t=>! /^(arc|ethereum|robinhood):0x[0-9a-f]{40}$/.test(subject(t)))||
+  new Set(targets.map(subject)).size!==targets.length)throw Error('INVALID_MARKET_TARGETS');
+ const entries={},stats={tokens:targets.length,verified:0,reasons:{},calls:0};
+ const start=targets.findIndex(t=>subject(t)===prev?.resume?.next);
+ const rotated=start>0?[...targets.slice(start),...targets.slice(0,start)]:targets;
+ if(outage)for(const t of targets){
+  const k=subject(t),prior=checkpoint?.entries?.[k];
+  if(prior&&Number.isFinite(Date.parse(prior.computedAt)))entries[k]=prior;
+ }
+ const list=outage?targets.filter(t=>!Object.hasOwn(entries,subject(t))):rotated;
+ let next=null,processed=0;
  const rpcs={},eth=M.rpcFor('ethereum');
- const outage=process.env.MARKET_VERIFY_PROVIDER_OUTAGE==='1',attempted=new Set(),attempts={};
+ const attempted=new Set(),attempts={};
  stats.providerOutage=outage;
  const resolveHistorical=async({network,rpc,id,head,deployment})=>{
   const key=network+':'+id;
@@ -49,11 +72,21 @@ async function tokens(){
    return null;
   }
  };
- const prev=await S.load({now:Date.now()}).catch(()=>null),registry={};
- for(const [k,v] of Object.entries(prev?.registry||{}))if(v&&Array.isArray(v.pools))registry[k]=v; // checkpoint: carried over even for tokens not reached this run
+ const registry={};
+ for(const source of [prev,checkpoint])for(const [k,v] of Object.entries(source?.registry||{}))if(v&&Array.isArray(v.pools))registry[k]=v; // checkpoint: carried over even for tokens not reached this run
+ for(const [subject,pools] of Object.entries(registry)){
+  const network=subject.split(':',1)[0];
+  if(!M.V4[network])continue;
+  for(const item of pools.pools){
+   if(!/^0x[0-9a-f]{64}$/.test(item?.pool||''))continue;
+   const key=S.v4KeyFor(checkpoint,network,item.pool);
+   if(key)M._seedKey(network,item.pool,key);
+  }
+ }
  const DROP=/^(POOL_DOES_NOT_CONTAIN_TOKEN|POOL_KIND_UNSUPPORTED|POOL_ID_INVALID|V4_|POOL_KIND_AMBIGUOUS)/;
  for(const t of list){
-  if(Date.now()-t0>TOTAL_MS){stats.reasons.TOTAL_BUDGET_EXHAUSTED=(stats.reasons.TOTAL_BUDGET_EXHAUSTED||0)+1;continue;}
+  if(Date.now()>=deadline){next=subject(t);break;}
+  processed++;
   const key=t.network+':'+t.address,rec={symbol:t.symbol,origin:t.origin,computedAt:null};entries[key]=rec;
   try{
    const primary=outage?null:await DEX.inspect(t.network,t.address);
@@ -114,8 +147,26 @@ async function tokens(){
   if(rec.volumeReason)stats.reasons[rec.volumeReason.replace(/ \(.*/,'')]=(stats.reasons[rec.volumeReason.replace(/ \(.*/,'')]||0)+1;
   console.log('MV '+JSON.stringify({key,symbol:t.symbol,ok:Boolean(rec.volume24h),reason:rec.volumeReason||null,error:rec.volumeError||null,value:rec.volume24h?Math.round(rec.volume24h.value):null}));
  }
- const doc={schema:S.SCHEMA,generatedAt:new Date().toISOString(),engineCommit:process.env.GITHUB_SHA||null,elapsedMs:Date.now()-t0,stats,entries,registry,v4Keys:M.snapshotV4Keys(registry,prev)};
+ if(processed<list.length)stats.reasons.TOTAL_BUDGET_EXHAUSTED=list.length-processed;
+ const measured=Object.values(entries);
+ const coverageByNetwork={};
+ for(const [subject,entry] of Object.entries(entries)){
+  const coverage=coverageByNetwork[subject.split(':',1)[0]]||={processed:0,volume:0,liquidity:0};
+  coverage.processed++;
+  if(entry.volumeDiscovered)coverage.volume++;
+  if(Number.isFinite(entry.volumeDiscovered?.evidence?.[0]?.liquidityAtToBlockUsd))coverage.liquidity++;
+ }
+ stats.coverageByNetwork=coverageByNetwork;
+ stats.discovered=measured.filter(e=>e.volumeDiscovered).length;
+ stats.sameBlockLiquidity=measured.filter(e=>Number.isFinite(e.volumeDiscovered?.evidence?.[0]?.liquidityAtToBlockUsd)).length;
+ const keySources={v4Keys:{...prev?.v4Keys,...checkpoint?.v4Keys}};
+ const resume=outage?{targets,pending:targets.length-measured.length}:{next};
+ const doc={schema:S.SCHEMA,generatedAt:new Date().toISOString(),engineCommit:process.env.GITHUB_SHA||null,elapsedMs:Date.now()-t0,stats,entries,registry,resume,v4Keys:M.snapshotV4Keys(registry,keySources)};
  if(!S.valid(doc,Date.now()))throw Error('INVALID_SNAPSHOT');
- fs.mkdirSync(path.dirname(OUT),{recursive:true});fs.writeFileSync(OUT,JSON.stringify(doc));
- console.log('MV_SUMMARY '+JSON.stringify({...stats,processed:Object.keys(entries).length,persistedV4Keys:Object.keys(doc.v4Keys).length,elapsedMs:doc.elapsedMs}));
+ for(const file of [OUT,checkpointPath].filter(Boolean)){
+  fs.mkdirSync(path.dirname(file),{recursive:true});
+  fs.writeFileSync(file+'.tmp',JSON.stringify(doc));
+  fs.renameSync(file+'.tmp',file);
+ }
+ console.log('MV_SUMMARY '+JSON.stringify({...stats,processed:measured.length,processedThisRun:processed,remaining:outage?resume.pending:list.length-processed,persistedV4Keys:Object.keys(doc.v4Keys).length,elapsedMs:doc.elapsedMs}));
 })().catch(e=>{console.error(e);process.exitCode=1;});
