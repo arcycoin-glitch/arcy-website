@@ -35,3 +35,12 @@ test('MVS-5 request path keeps the Arc/pool-count guards; only durable callers l
  const many={volume24h:{evidence:[{pairs:Array.from({length:13},(_,i)=>'0x'+(i+1).toString(16).padStart(40,'0'))}]}};
  assert.match((await MV.inspect('robinhood','0x'+'1'.repeat(40),many,{rpc:async()=>{throw Error('x');}})).profile.reason,/VOLUME_SCOPE_EXCEEDS_BUDGET/);
 });
+
+test('snapshot failure reasons tolerate numeric RPC codes and reject malformed values',()=>{
+ assert.equal(S.normalizeReason(-32000),'RPC_ERROR_-32000');
+ assert.equal(S.normalizeReason(429),'RPC_ERROR_429');
+ assert.equal(S.normalizeReason('ONCHAIN_TIMEOUT'),'ONCHAIN_TIMEOUT');
+ assert.equal(S.normalizeReason('POOL_KIND_UNSUPPORTED (v4)'),'POOL_KIND_UNSUPPORTED (v4)');
+ for(const v of [undefined,null,{},[],false,NaN,'__proto__',''])assert.equal(S.normalizeReason(v),'VOLUME_JOB_FAILED');
+ assert.equal(S.normalizeReason(null,'VOLUME_REGISTRY_FAILED'),'VOLUME_REGISTRY_FAILED');
+});

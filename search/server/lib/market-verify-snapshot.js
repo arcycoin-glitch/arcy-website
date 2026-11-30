@@ -67,5 +67,13 @@ function registryPools(doc,network,token,{now=Date.now()}={}){
  const r=doc?.registry?.[network+':'+String(token).toLowerCase()];if(!r||!Array.isArray(r.pools))return [];
  return r.pools.filter(x=>x&&POOL.test(String(x.pool))&&Number.isFinite(Date.parse(x.lastSeen))&&now-Date.parse(x.lastSeen)<=REGISTRY_MAX_AGE_MS).map(x=>String(x.pool).toLowerCase());
 }
+// RPC errors may carry numeric JSON-RPC codes. Keep failures explicit and bounded,
+// without allowing malformed reason values to crash the snapshot writer.
+function normalizeReason(value,fallback='VOLUME_JOB_FAILED'){
+ if(Number.isSafeInteger(value))return 'RPC_ERROR_'+value;
+ if(typeof value!=='string')return fallback;
+ const reason=value.trim().slice(0,120);
+ return /^[A-Z][A-Z0-9_-]*(?: \([^\r\n]*)?$/.test(reason)?reason:fallback;
+}
 function _reset(){cached=null;pending=null;}
-module.exports={load,v4KeyFor,volumeField,discoveredVolumeField,registryPools,REGISTRY_MAX_AGE_MS,valid,SCHEMA,FRESH_MS,COVERAGE_MIN,REF,FILE,_reset};
+module.exports={normalizeReason,load,v4KeyFor,volumeField,discoveredVolumeField,registryPools,REGISTRY_MAX_AGE_MS,valid,SCHEMA,FRESH_MS,COVERAGE_MIN,REF,FILE,_reset};

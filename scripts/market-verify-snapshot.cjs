@@ -112,10 +112,10 @@ async function tokens(){
       else{r.field.evidence[0]={...r.field.evidence[0],coverageOfProviderVolume:Math.round(1e4*acc/total)/1e4,providerPools:ranked.length,providerVolumeAtCompute:total,
        scope:'Covered provider pools only (lower bound of the provider scope); quote-side Swap amounts x CURRENT Chainlink quote USD. Uncovered provider pools are not reproduced.'};
        rec.volume24h=r.field;stats.verified++;}
-     }else{rec.volumeReason=r.profile.reason;if(r.profile.error)rec.volumeError=String(r.profile.error).slice(0,120);}
+     }else{rec.volumeReason=S.normalizeReason(r.profile.reason);if(r.profile.error)rec.volumeError=String(r.profile.error).slice(0,120);}
     }
    }
-  }catch(e){rec.volumeReason=e.code||'VOLUME_JOB_FAILED';}
+  }catch(e){rec.volumeReason=S.normalizeReason(e?.code);}
   // Provider-independent record (#367): persisted pool registry + 24h volume and same-block TVL over it. Runs whether or not DEX Screener answered.
   try{
    const now=new Date().toISOString(),known=new Map((registry[key]?.pools||[]).map(x=>[String(x.pool).toLowerCase(),x]));
@@ -141,12 +141,12 @@ async function tokens(){
      scope:'Persisted pool registry (factory-discovered and previously provider-observed pools), each re-proved on-chain; excluded pools are listed. Quote-side Swap amounts x CURRENT Chainlink quote USD; TVL read at the same pinned block. Lower bound of chain-wide volume.'};
      rec.volumeDiscovered=r.field;stats.discovered=(stats.discovered||0)+1;
      if(Number.isFinite(r.field.evidence[0].liquidityAtToBlockUsd))stats.sameBlockLiquidity=(stats.sameBlockLiquidity||0)+1;}
-    else rec.volumeDiscoveredReason=String(r.profile.reason||'VOLUME_REGISTRY_FAILED').slice(0,80);
+    else rec.volumeDiscoveredReason=S.normalizeReason(r.profile.reason,'VOLUME_REGISTRY_FAILED');
    }
-  }catch(e){rec.volumeDiscoveredReason=String(e.code||'VOLUME_REGISTRY_JOB_FAILED').slice(0,80);}
+  }catch(e){rec.volumeDiscoveredReason=S.normalizeReason(e?.code,'VOLUME_REGISTRY_JOB_FAILED');}
   if(Date.now()>=deadline){delete entries[key];processed--;next=key;break;}
   rec.computedAt=new Date().toISOString();
-  if(rec.volumeReason)stats.reasons[rec.volumeReason.replace(/ \(.*/,'')]=(stats.reasons[rec.volumeReason.replace(/ \(.*/,'')]||0)+1;
+  if(rec.volumeReason){rec.volumeReason=S.normalizeReason(rec.volumeReason);const reason=rec.volumeReason.replace(/ \(.*/,'');stats.reasons[reason]=(stats.reasons[reason]||0)+1;}
   console.log('MV '+JSON.stringify({key,symbol:t.symbol,ok:Boolean(rec.volume24h),reason:rec.volumeReason||null,error:rec.volumeError||null,value:rec.volume24h?Math.round(rec.volume24h.value):null}));
  }
  if(processed<list.length)stats.reasons.TOTAL_BUDGET_EXHAUSTED=list.length-processed;
