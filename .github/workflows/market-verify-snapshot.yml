@@ -9,6 +9,15 @@ on:
   schedule:
     - cron: '41 */3 * * *'
   workflow_dispatch:
+    inputs:
+      outage_only:
+        description: Continue the provider outage measurement using its checkpoint
+        type: boolean
+        default: false
+      resume_run_id:
+        description: Previous outage workflow run ID to resume across refs
+        type: string
+        required: false
   push:
     branches: [main]
     paths:
@@ -24,12 +33,13 @@ on:
       - '.github/workflows/market-verify-snapshot.yml'
 permissions:
   contents: write
+  actions: read
 concurrency:
   group: market-verify-snapshot-${{ github.event_name == 'pull_request' && github.head_ref || 'main' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   build:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: (github.event_name != 'workflow_dispatch' || !inputs.outage_only) && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -41,12 +51,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          github-token: ${{ github.token }}
+          run-id: 46480375060
+          name: market-verify-snapshot
+          path: out/market-verify/pool-key-seed
       - name: Build snapshot
         env:
           MARKET_VERIFY_BUDGET_MS: '2700000'
-        run: node scripts/market-verify-snapshot.cjs --out out/market-verify/snapshot.json
+        run: node scripts/market-verify-snapshot.cjs --out out/market-verify/snapshot.json --key-seed out/market-verify/pool-key-seed/snapshot.json
       - name: Publish to data-only branch (main only)
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -65,3 +82,48 @@ jobs:
         with:
           name: market-verify-snapshot
           path: out/market-verify/snapshot.json
+
+  outage:
+    if: github.event_name == 'workflow_dispatch' && inputs.outage_only
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/cache/restore@v4
+        id: outage-checkpoint
+        with:
+          path: out/market-verify/outage-checkpoint.json
+          key: market-outage-v1-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: market-outage-v1-${{ github.sha }}-
+      - uses: actions/download-artifact@v4
+        if: inputs.resume_run_id != '' || steps.outage-checkpoint.outputs.cache-matched-key == ''
+        continue-on-error: ${{ inputs.resume_run_id == '' }}
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.resume_run_id || '46458019048' }}
+          name: market-verify-provider-outage
+          path: ${{ inputs.resume_run_id != '' && 'out/market-verify/manual-resume' || 'out/market-verify/seed' }}
+      - name: Measure chain-only coverage with DEX market reads disabled
+        env:
+          MARKET_VERIFY_PROVIDER_OUTAGE: '1'
+          MARKET_VERIFY_BUDGET_MS: '900000'
+        run: |
+          if [ -f out/market-verify/manual-resume/outage.json ]; then
+            cp out/market-verify/manual-resume/outage.json out/market-verify/outage-checkpoint.json
+          fi
+          node scripts/market-verify-snapshot.cjs --out out/market-verify/outage.json --resume out/market-verify/outage-checkpoint.json --seed out/market-verify/seed/outage.json
+      - uses: actions/cache/save@v4
+        with:
+          path: out/market-verify/outage-checkpoint.json
+          key: market-outage-v1-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: market-verify-provider-outage
+          path: out/market-verify/outage.json
+          overwrite: true

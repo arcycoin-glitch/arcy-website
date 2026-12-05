@@ -104,7 +104,7 @@ async function quoteUsd(asset,{ethRpc,now}){
 // PoolKey resolution, cheapest first; every candidate must hash to the poolId (so the source of the candidate is irrelevant):
 //  1) PositionManager.poolKeys(bytes25(poolId)) - one eth_call; PositionManager.poolManager() must equal the official PoolManager
 //  2) PoolManager Initialize log (topic1 = poolId) - only where the RPC accepts the full-range filtered query
-async function v4Key(id,{network,rpc,call,block}){
+async function v4Key(id,{network,rpc,call,block,resolveHistorical}){
  if(poolKeys.has(network+id))return poolKeys.get(network+id);
  const v=V4[network];let k=null,via=null;
  try{
@@ -115,13 +115,22 @@ async function v4Key(id,{network,rpc,call,block}){
   }
  }catch(e){if(e.code==='ONCHAIN_BUDGET_EXHAUSTED'||e.code==='ONCHAIN_TIMEOUT')throw e;}
  if(!k){
-  let logs;try{logs=await rpc('eth_getLogs',[{address:v.poolManager,topics:[INITIALIZE,id],fromBlock:'0x0',toBlock:block}]);}catch(e){if(e.code==='ONCHAIN_BUDGET_EXHAUSTED'||e.code==='ONCHAIN_TIMEOUT')throw e;throw code('V4_POOL_KEY_UNAVAILABLE');}
-  if(!Array.isArray(logs)||logs.length!==1)throw code('V4_POOL_KEY_UNAVAILABLE',{logs:Array.isArray(logs)?logs.length:null});
-  const l=logs[0],d=words(l.data);
-  if(String(l.address).toLowerCase()!==v.poolManager||l.removed||String(l.topics?.[1]).toLowerCase()!==id)throw code('V4_POOL_KEY_UNAVAILABLE');
-  k={currency0:addrOf(l.topics[2]),currency1:addrOf(l.topics[3]),fee:Number(d[0]&0xffffffn),tickSpacing:Number(signed(d[1],24)),hooks:'0x'+(d[2]&((1n<<160n)-1n)).toString(16).padStart(40,'0')};
-  if(poolId(k)!==id)throw code('V4_POOL_KEY_HASH_MISMATCH');
-  via='PoolManager Initialize log';
+  let logs;try{logs=await rpc('eth_getLogs',[{address:v.poolManager,topics:[INITIALIZE,id],fromBlock:'0x0',toBlock:block}]);}catch(e){if(e.code==='ONCHAIN_BUDGET_EXHAUSTED'||e.code==='ONCHAIN_TIMEOUT')throw e;}
+  if(Array.isArray(logs)&&logs.length===1){
+   const l=logs[0],d=words(l.data);
+   if(String(l.address).toLowerCase()!==v.poolManager||l.removed||String(l.topics?.[1]).toLowerCase()!==id)throw code('V4_POOL_KEY_UNAVAILABLE');
+   k={currency0:addrOf(l.topics[2]),currency1:addrOf(l.topics[3]),fee:Number(d[0]&0xffffffn),tickSpacing:Number(signed(d[1],24)),hooks:'0x'+(d[2]&((1n<<160n)-1n)).toString(16).padStart(40,'0')};
+   if(poolId(k)!==id)throw code('V4_POOL_KEY_HASH_MISMATCH');
+   via='PoolManager Initialize log';
+  }else if(!Array.isArray(logs)||logs.length===0){
+   // Preserve the successful RPC path without waiting on the snapshot host.
+   try{const S=require('./market-verify-snapshot'),c=S.v4KeyFor(await S.load({}),network,id);if(c&&poolId(c)===id){k=c;via='persisted PoolKey (durable snapshot), keccak256(abi.encode(PoolKey)) == poolId';}}catch{}
+  }
+  if(!k&&(!Array.isArray(logs)||logs.length===0)&&resolveHistorical){
+   const historical=await resolveHistorical({network,rpc,id,head:Number(BigInt(block)),deployment:v});
+   if(historical&&poolId(historical)===id){k=historical;via='bounded historical PoolManager Initialize log';}
+  }
+  if(!k)throw code('V4_POOL_KEY_UNAVAILABLE',{logs:Array.isArray(logs)?logs.length:null});
  }
  k={...k,resolvedVia:via};poolKeys.set(network+id,k);return k;
 }
@@ -297,5 +306,32 @@ function startVolume(network,token,primary,{rpc,usdOf}){
  volRunning.set(key,job);volQueues.set(network,job.then(()=>{},()=>{}));return job;
 }
 function _volume(){return {cache:volCache,running:volRunning};}
+function snapshotV4Keys(registry,previous,{retainPrevious=false}={}){
+ const {v4KeyFor}=require('./market-verify-snapshot'),keys={};
+ for(const [subject,entry] of Object.entries(registry)){
+  const network=subject.split(':',1)[0];
+  if(!V4[network])continue;
+  for(const pool of entry.pools){
+   const id=pool?.pool;
+   if(typeof id!=='string'||!ID.test(id))continue;
+   const key=poolKeys.get(network+id)||v4KeyFor(previous,network,id);
+   if(!key||poolId(key)!==id)continue;
+   const {currency0,currency1,fee,tickSpacing,hooks}=key;
+   keys[network+':'+id]={currency0,currency1,fee,tickSpacing,hooks};
+  }
+ }
+ if(retainPrevious){
+  let retained=0;
+  for(const identity of Object.keys(previous?.v4Keys||{})){
+   if(retained>=512)break;
+   const [network,id,extra]=identity.split(':');
+   if(extra!==undefined||!Object.hasOwn(V4,network)||!ID.test(id||''))continue;
+   const key=v4KeyFor(previous,network,id);
+   if(key&&poolId(key)===id){keys[identity]??=key;retained++;}
+  }
+ }
+ return keys;
+}
+function _seedKey(network,id,k){if(poolId(k)===id)poolKeys.set(network+id,{...k,resolvedVia:k.resolvedVia||'seeded hash-proven PoolKey'});}
 function _reset(){cache.clear();poolKeys.clear();volCache.clear();volRunning.clear();volQueues.clear();}
-module.exports={_volume,volumeEnabled,VERSION,V4,FEEDS,QUOTES,NATIVE,SOURCE,TOLERANCE,MAX_CALLS,inspect,v4Key,rpcFor,namehash,readPool,poolId,fromSqrt,quoteUsd,enabled,_reset};
+module.exports={snapshotV4Keys,_seedKey,_volume,volumeEnabled,VERSION,V4,FEEDS,QUOTES,NATIVE,SOURCE,TOLERANCE,MAX_CALLS,inspect,v4Key,rpcFor,namehash,readPool,poolId,fromSqrt,quoteUsd,enabled,_reset};
