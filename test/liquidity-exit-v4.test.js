@@ -84,3 +84,23 @@ test('dispatcher advertises V4 and routes bytes32 PoolIds without touching V2/V3
  const w=world(),r=await router.analyze({...w.args,amountsIn:['1000000']});
  assert.equal(r.model,'UNISWAP_V4_OFFICIAL_QUOTER_PINNED_STATE');
 });
+
+
+test('V4 duplicate exact inputs preserve every quote and avoid redundant calls on both RPCs',async()=>{
+ const w=world(),r=await w.run({amountsIn:['2000000','1000000','1000000','1000000']});
+ const baseline=world(),b=await baseline.run({amountsIn:['1000000','2000000']});
+ assert.deepEqual(r.quotes,[b.quotes[0],b.quotes[0],b.quotes[0],b.quotes[1]]);
+ assert.equal(r.evidence.crossCheck.state,'AGREED');
+ assert.equal(r.cost.rpcCalls,b.cost.rpcCalls);
+ const calls=w.calls.filter(x=>x.method==='eth_call'&&x.params[0].data.startsWith(v4.SELECTORS.quoteExactInputSingle));
+ assert.equal(calls.length,4,'two unique amounts on two independent RPCs, instead of eight');
+ assert.equal(new Set(calls.map(x=>x.host)).size,2);
+});
+test('V4 invalid amount list fails before any RPC',async()=>{
+ const w=world();await assert.rejects(w.run({amountsIn:['0']}),e=>e.code==='INVALID_AMOUNT_IN');assert.equal(w.calls.length,0);
+});
+test('V4 does not reuse results between independent analyses',async()=>{
+ const w=world();const a=await w.run({amountsIn:['1000000']}),b=await w.run({amountsIn:['1000000'],pinnedBlock:a.block.number});
+ assert.deepEqual(a.quotes,b.quotes);assert.equal(a.cost.rpcCalls,b.cost.rpcCalls);
+ assert.equal(w.calls.filter(x=>x.method==='eth_call'&&x.params[0].data.startsWith(v4.SELECTORS.quoteExactInputSingle)).length,4);
+});

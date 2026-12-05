@@ -99,7 +99,8 @@ async function both(pages){
  const ctx=apiContext(fetcher),r=res();await ctx.handler({query:{}},r);
  return {w,a:r.body,code:r.code};
 }
-test('PARITY: identical publisher responses produce identical events, conflicts, source statuses and failure reasons in worker and Vercel route',async()=>{
+test('PARITY: identical publisher responses produce identical events, conflicts, source statuses and failure reasons in worker and Vercel route',async(t)=>{
+ t.mock.method(core,'onchainEvents',async()=>({events:[],rejected:[]}));
  const soon=table([row(1,day(2),'Celestia','TIA','10M TIA'),row(2,day(3),'Aptos','APT','5.5M APT','Core'),row(3,day(4),'Alpha','ALP','10M ALP')]);
  const impact=table([row(1,day(2),'Celestia','TIA','10M TIA'),row(2,day(4),'Alpha','ALP','12M ALP'),row(3,day(5),'Beta Chain','BET','5M BET'),row(4,day(5),'Beta Finance','BET','9M BET')]);
  const {w,a,code}=await both({soonest:soon,impact,value:429});
@@ -113,7 +114,8 @@ test('PARITY: identical publisher responses produce identical events, conflicts,
  assert.equal(w.partial,true);assert.equal(a.partial,true);
  for(const e of [...w.events,...a.events]){assert.equal(e.executionVerification,'NOT_VERIFIED');assert.equal(e.scheduleStatus,'SCHEDULED');assert.ok(e.scheduleBasis);}
 });
-test('PARITY: markup drift in one sorted view is a source failure in both runtimes; total outage is fail-closed 503, never zero events',async()=>{
+test('PARITY: markup drift in one sorted view is a source failure in both runtimes; total outage is fail-closed 503, never zero events',async(t)=>{
+ t.mock.method(core,'onchainEvents',async()=>({events:[],rejected:[]}));
  const good=table([row(1,day(2),'Celestia','TIA','10M TIA')]);
  const drift=table(Array.from({length:6},(_,i)=>`<tr><td>${i+1}</td><td>T${i} T${i}</td><td>soon</td><td>1M T${i}</td><td>$1</td><td>1%</td><td>x</td></tr>`));
  const {w,a}=await both({soonest:good,impact:drift,value:good});

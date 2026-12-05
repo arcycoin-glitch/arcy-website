@@ -44,3 +44,14 @@ test('snapshot failure reasons tolerate numeric RPC codes and reject malformed v
  for(const v of [undefined,null,{},[],false,NaN,'__proto__',''])assert.equal(S.normalizeReason(v),'VOLUME_JOB_FAILED');
  assert.equal(S.normalizeReason(null,'VOLUME_REGISTRY_FAILED'),'VOLUME_REGISTRY_FAILED');
 });
+
+test('a resumed snapshot cannot refresh carried forward observations',()=>{
+ const now=Date.now();
+ const key='ethereum:0x'+'1'.repeat(40);
+ const doc={schema:S.SCHEMA,generatedAt:new Date(now).toISOString(),entries:{
+  [key]:{computedAt:new Date(now-S.FRESH_MS-1).toISOString()}
+ }};
+ const address=key.split(':')[1];
+ assert.deepEqual(S.volumeField(doc,'ethereum',address,{}, {now}),{reason:'VOLUME_SNAPSHOT_STALE'});
+ assert.deepEqual(S.discoveredVolumeField(doc,'ethereum',address,{now}),{reason:'VOLUME_SNAPSHOT_STALE'});
+});

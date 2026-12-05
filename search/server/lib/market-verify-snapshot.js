@@ -32,11 +32,16 @@ async function load({fetcher=globalThis.fetch,now=Date.now(),env=process.env}={}
  })();
  return pending;
 }
+function recordFresh(entry,now){
+ const age=now-Date.parse(entry.computedAt);
+ return age>=-60000&&age<=FRESH_MS;
+}
 // Returns a secondary volume24h field from a fresh, scope-compatible snapshot record, or {reason}.
 function volumeField(doc,network,token,primary,{now=Date.now()}={}){
  if(!doc)return {reason:'VOLUME_SNAPSHOT_UNAVAILABLE'};
  const age=now-Date.parse(doc.generatedAt);if(!(age>=-60000&&age<=FRESH_MS))return {reason:'VOLUME_SNAPSHOT_STALE'};
  const e=doc.entries[network+':'+String(token).toLowerCase()];const f=e?.volume24h;
+ if(e?.computedAt!=null&&!recordFresh(e,now))return {reason:'VOLUME_SNAPSHOT_STALE'};
  if(!f)return {reason:e?.volumeReason||'VOLUME_SNAPSHOT_NO_RECORD'};
  const ev=f.evidence?.[0],cov=Number(ev?.coverageOfProviderVolume);
  if(f.dataState!=='DATA_FOUND'||!(Number(f.value)>=0)||!Number.isFinite(cov)||cov<COVERAGE_MIN||cov>1||!Array.isArray(ev?.pairs)||!ev.pairs.length||!ev.pairs.every(p=>POOL.test(p)))return {reason:'VOLUME_SNAPSHOT_RECORD_INVALID'};
@@ -58,6 +63,7 @@ function discoveredVolumeField(doc,network,token,{now=Date.now()}={}){
  if(!doc)return {reason:'VOLUME_SNAPSHOT_UNAVAILABLE'};
  const age=now-Date.parse(doc.generatedAt);if(!(age>=-60000&&age<=FRESH_MS))return {reason:'VOLUME_SNAPSHOT_STALE'};
  const e=doc.entries[network+':'+String(token).toLowerCase()],f=e?.volumeDiscovered;
+ if(e?.computedAt!=null&&!recordFresh(e,now))return {reason:'VOLUME_SNAPSHOT_STALE'};
  if(!f)return {reason:e?.volumeDiscoveredReason||'VOLUME_REGISTRY_NO_RECORD'};
  const ev=f.evidence?.[0];
  if(f.dataState!=='DATA_FOUND'||!(Number(f.value)>=0)||ev?.method!=='arcy-market-volume-1'||!Array.isArray(ev.pairs)||!ev.pairs.length||!ev.pairs.every(p=>POOL.test(p))||!Array.isArray(ev.pools)||ev.pools.length!==ev.pairs.length)return {reason:'VOLUME_REGISTRY_RECORD_INVALID'};
