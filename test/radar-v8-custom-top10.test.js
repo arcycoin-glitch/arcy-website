@@ -55,20 +55,23 @@ test('ETR-1: hard eligibility — scams, honeypots, dangerous contracts, imperso
  assert.equal(out2.length,10);
 });
 
-test('ETR-2: exactly 10 when 10+ eligible; weak scores never remove an eligible project',()=>{
+test('ETR-2: exactly 10 when 10+ pass the gates; a weak score never removes one; mandatory gates never fill a place',()=>{
  const strong=Array.from({length:6},(_,i)=>r(100+i,{volume24hUsd:300000-i*5000}));
- // weak but eligible: pumped, thin, dead volume, deep crash, wash-like turnover — all must stay eligible and simply rank lower
- const weak=[r(201,{change24hPct:140}),r(202,{liquidityUsd:3000,marketSpread:null,volume24hUsd:2000}),r(203,{volume24hUsd:300,trades24h:2,buys24h:1,sells24h:1}),
-  r(204,{change24hPct:-62}),r(205,{volume24hUsd:5e6,liquidityUsd:200000,marketSpread:null})];
+ // weak but gate-passing: quiet, two trades, deep daily fall, soft spike — they stay and simply rank lower
+ const weak=[r(201,{change24hPct:45}),r(202,{liquidityUsd:210000,marketSpread:null,volume24hUsd:6000}),r(203,{volume24hUsd:1500,trades24h:2,buys24h:1,sells24h:1}),
+  r(204,{change24hPct:-45}),r(205,{volume24hUsd:1.4e6,liquidityUsd:220000,marketSpread:null})];
  const out=sel([...strong,...weak]);
- assert.equal(out.length,10,'6 strong + 5 weak eligible → exactly 10');
+ assert.equal(out.length,10,'6 strong + 5 weak gate-passing → exactly 10');
  assert.equal(out.shortfall,null);
- assert.ok(out.every(x=>x.selectionBasis==='ARCY_CUSTOM_FILTER_2'&&x.researchRank.version===CF.VERSION));
+ assert.ok(out.every(x=>x.selectionBasis==='ARCY_CUSTOM_FILTER_4'&&x.researchRank.version===CF.VERSION));
  assert.ok(out.slice(0,6).every(x=>strong.some(s=>s.address===x.address)),'strong candidates occupy the top');
  assert.equal(new Set(out.map(x=>x.address)).size,10);
- // exactly 10 eligible, all weak → all 10 shown
- const allWeak=sel(Array.from({length:10},(_,i)=>r(700+i,{volume24hUsd:400+i,trades24h:2,buys24h:1,sells24h:1,change24hPct:120})));
- assert.equal(allWeak.length,10,'a weak opportunity score never removes an eligible project');
+ // pumped / too thin / dead / extreme turnover never fill an empty place
+ const bad=[r(301,{change24hPct:140}),r(302,{liquidityUsd:3000,marketSpread:null,volume24hUsd:2000}),r(303,{volume24hUsd:300}),
+  r(304,{volume24hUsd:5e6,liquidityUsd:210000,marketSpread:null})];
+ const gated=sel([...strong,...bad]);
+ assert.equal(gated.length,6);assert.equal(gated.shortfall.rankedEligible,6);
+ assert.deepEqual(Object.keys(gated.customVetoes.byReason).sort(),['CUSTOM_EXHAUSTED_PUMP','CUSTOM_INSUFFICIENT_LIQUIDITY','CUSTOM_INSUFFICIENT_TRADING_ACTIVITY','CUSTOM_SUSPECTED_ARTIFICIAL_ACTIVITY']);
  // fewer only when eligible candidates are genuinely missing; shortfall is reported, nothing is invented
  const short=sel([r(1),r(2,{risk:['SELL_DISABLED']}),r(3,{priceUsd:null}),r(4,{universe:null})]);
  assert.equal(short.length,1);
@@ -152,10 +155,10 @@ test('ETR-5: Pons priority — a contract listed under Pons never appears in Rob
  assert.equal(CF.veto({...r(9),key:'4663:'+A(9),chainId:4663,network:'robinhood',launch:{status:'ONCHAIN_VERIFIED'}}),'LISTED_IN_PONS');
 });
 
-test('ETR-6: snapshot — serve keeps custom-ranked Robinhood/Pons rows (P0 market rules are ranking penalties), still dedupes Pons',async()=>{
+test('ETR-6: snapshot — serve keeps custom-ranked Robinhood/Pons rows (legacy P0 market rules are not re-applied), still dedupes Pons',async()=>{
  const mk=(network,chainId,base,o={})=>Array.from({length:10},(_,i)=>r(base+i,{network,chainId,key:chainId+':'+A(base+i),...o}));
- const pRows=sel(mk('pons',4663,800,{liquidityUsd:6000,marketSpread:null,volume24hUsd:3000,launch:{status:'ONCHAIN_VERIFIED'}}),{network:'pons'});
- const hRows=sel(mk('robinhood',4663,900,{change24hPct:85}),{network:'robinhood'});
+ const pRows=sel(mk('pons',4663,800,{liquidityUsd:12000,marketSpread:null,volume24hUsd:3000,launch:{status:'ONCHAIN_VERIFIED'}}),{network:'pons'});
+ const hRows=sel(mk('robinhood',4663,900,{change24hPct:45}),{network:'robinhood'});
  assert.equal(pRows.length,10);assert.equal(hRows.length,10);
  const at=new Date(NOW).toISOString();
  const eng={riskLedger:[],networks:{pons:{source:{status:'OBSERVED',asOf:at},displayCandidates:pRows,all:pRows,display:{target:10}},
@@ -166,8 +169,8 @@ test('ETR-6: snapshot — serve keeps custom-ranked Robinhood/Pons rows (P0 mark
  const fetcher=async()=>({ok:true,status:200,text:async()=>JSON.stringify(s)}),env={RADAR_V4_OPPORTUNITY_ENABLED:'true'};
  S._reset();
  const p=await S.serve('pons',{env,fetcher,now:NOW}),h=await S.serve('robinhood',{env,fetcher,now:NOW});
- assert.equal(p.data.tokens.length,10,'thin Pons markets ranked low, not removed');
- assert.equal(h.data.tokens.length,10,'pumped Robinhood rows ranked low, not removed');
+ assert.equal(p.data.tokens.length,10,'Pons markets under the legacy P0 floor but above the research floor are served');
+ assert.equal(h.data.tokens.length,10,'rows the legacy display gate would drop are served');
  // a Pons contract slipped into the Robinhood rows is still removed at serve time
  const dupServe=structuredClone(s);dupServe.sections.robinhood.rows[0].launch={status:'ONCHAIN_VERIFIED'};
  S._reset();
@@ -231,7 +234,7 @@ test('ETR-9: project profile is separate from token identity and ranked by stren
  assert.ok(CF.compute(r(83,{identity:{level:'METADATA_CROSS_CORROBORATED'}})).warnings.includes('PROJECT_CHANNELS_UNVERIFIED'));
 });
 
-test('ETR-10: extreme volume/liquidity and fresh spikes are ranking penalties, not exclusions; large caps have limited asymmetry',()=>{
+test('ETR-10: extreme volume/liquidity and fresh spikes score low AND fail the mandatory gates, never as confirmed manipulation; large caps have limited asymmetry',()=>{
  const clean=r(90,{volume24hUsd:250000,liquidityUsd:450000});
  const churn=r(91,{volume24hUsd:1336571,liquidityUsd:9509,marketSpread:null}); // CATMARIO-like: 140x turnover
  const spiked=r(92,{change24hPct:529,volume24hUsd:67948,liquidityUsd:6277,marketSpread:null}); // ANSEMWIF-like
@@ -241,9 +244,12 @@ test('ETR-10: extreme volume/liquidity and fresh spikes are ranking penalties, n
  assert.ok(cc.score>ch.score&&cc.score>sp.score);
  assert.ok(ch.warnings.includes('EXCESSIVE_VOLUME_TO_LIQUIDITY'));
  assert.ok(sp.warnings.includes('ALREADY_SPIKED_24H'));
- assert.equal(CF.veto(churn),null);assert.equal(CF.veto(spiked),null,'penalties never become security exclusions');
+ // thin books fail on depth first; with adequate depth the specific gate names the reason, never a security accusation
+ assert.equal(CF.veto(churn),'INSUFFICIENT_LIQUIDITY');
+ assert.equal(CF.veto(r(95,{volume24hUsd:3e6,liquidityUsd:250000,marketSpread:null})),'SUSPECTED_ARTIFICIAL_ACTIVITY');
+ assert.equal(CF.veto(r(96,{change24hPct:529})),'EXHAUSTED_PUMP');
  const out=sel([churn,spiked,...Array.from({length:8},(_,i)=>r(600+i))]);
- assert.equal(out.length,10);assert.deepEqual(out.slice(-2).map(x=>x.address).sort(),[A(91),A(92)].sort(),'weakest two rank #9/#10');
+ assert.equal(out.length,8,'no filler');
  // established large cap vs early growing project with the same market quality
  const blue=r(93,{category:{category:'ESTABLISHED_BLUE_CHIP'},eligibility:'EXCLUDE',reasons:['NOT_EARLY_STAGE_CATEGORY'],marketCapUsd:5e9,fdvUsd:5.2e9});
  const early=r(94,{marketCapUsd:2e7,fdvUsd:2.2e7,history:{observations:5,flags:['ACTIVITY_GROWTH_OBSERVED'],drawdownFromPeakPct:-32}});

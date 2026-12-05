@@ -288,6 +288,12 @@ test('V6-16. OHLCV provider: keyless never on the schedule, cached pools are reu
  const first=await p.fn('ethereum',{pool:A(0x99)});assert.equal(first.rows.length,2);assert.equal(first.rows[0][0]<first.rows[1][0],true);
  const again=await p.fn('ethereum',{pool:A(0x99)});assert.equal(again.cached,true);assert.equal(calls,1);
  assert.equal(CX.compute({series:CX.fromOhlcv(first.rows),now:NOW}).status,'INSUFFICIENT_HISTORY');
+ const scheduled=OH.provider({env:{},cache,fetcher,now:()=>NOW});
+ assert.equal(scheduled.stats.mode,'CACHE_ONLY');
+ assert.equal((await scheduled.fn('ethereum',{pool:A(0x99)})).cached,true);
+ assert.equal(await scheduled.fn('ethereum',{pool:A(0x98)}),null);
+ assert.equal(await OH.provider({env:{},cache,fetcher,now:()=>NOW+4*DAY}).fn('ethereum',{pool:A(0x99)}),null);
+ assert.equal(calls,1,'scheduled keyless reuse never contacts the provider');
  assert.equal(OH.loadCache({version:'arcy-ohlcv-cache-1',entries:{'bad':{rows:[[1]]},'1:0xab':{fetchedAt:'x',rows:[]}}}).entries['1:0xab'],undefined);
  const demo=OH.provider({env:{COINGECKO_DEMO_API_KEY:'k'},cache:OH.loadCache(null),fetcher:async(u,o)=>{assert.equal(o.headers['x-cg-demo-api-key'],'k');return {ok:false,status:429};},now:()=>NOW});
  assert.equal(await demo.fn('ethereum',{pool:A(0x98)}),null);assert.equal(demo.stats.errors.HTTP_429,1);
