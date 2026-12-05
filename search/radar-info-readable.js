@@ -8,8 +8,8 @@
 })(function(){
  'use strict';
  const RADAR_CODE_TR=Object.freeze({
-  MARKET_OPPORTUNITY_WATCH:'Piyasa fırsatı izleme listesi (yatırım önerisi değil)',
-  STRONG_RESEARCH_SIGNAL:'Güçlü araştırma sinyali (yatırım önerisi değil)',
+  MARKET_OPPORTUNITY_WATCH:'Piyasa fırsatı izleme listesi',
+  STRONG_RESEARCH_SIGNAL:'Güçlü araştırma sinyali',
   LOW_CONFIDENCE_WATCH:'Düşük güven düzeyinde izleme',
   COMPRESSION_EMERGING:'Sıkışma belirtileri oluşuyor; kesinleşmiş değil',
   NO_COMPRESSION_EVIDENCE:'Sıkışmayı doğrulayacak yeterli veri yok',
@@ -39,7 +39,14 @@
  });
  function explainDiscovery(raw){
   if(typeof raw!=='string'||!raw.trim())return {short:'NOT VERIFIED',full:'NOT VERIFIED',sections:[]};
-  const parts=raw.split(';').map(x=>x.trim()).filter(Boolean).slice(0,24);
+  // Presentation-only cleanup: keep source metrics, evidence limits and actual risk findings.
+  const cleaned=raw
+   .replace(/\s*\(yatırım önerisi değil\)/gi,'')
+   .replace(/\s*\(yükseliş olasılığı değildir\)/gi,'')
+   .replace(/\s*\(araştırma sinyali,\s*2x\/10x getiri tahmini değildir\)/gi,'')
+   .replace(/\s*\(risksizlik kanıtı değildir\)/gi,'')
+   .replace(/(?:^|;\s*|\s+·\s+)Güvenlik garantisi değildir[,;]\s*kontrat ve çıkış koşulları bağımsız incelenmelidir(?=\s*(?:;|·|$))/gi,'');
+  const parts=cleaned.split(';').map(x=>x.trim()).filter(Boolean).slice(0,24);
   const codes=part=>part.replace(/\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g,
    code=>RADAR_CODE_TR[code]||'Açıklanmamış analiz kodu ('+code+')');
   const tr=part=>{
@@ -188,7 +195,7 @@
    head.append(dismiss);sheet.append(head);
    if(cardScore&&details.sections.some(s=>s.title==='Öncelik puanı ve veri kapsamı')){
     sheet.append(el('p','arcy-radar-readable-info-score-note',
-     'Karttaki '+cardScore+'/100 Discovery Score ile aşağıdaki ARCY öncelik puanı farklı araştırma ölçümleridir. İkisi de yükseliş olasılığı veya getiri tahmini değildir.'));
+     'Karttaki '+cardScore+'/100 Discovery Score ile aşağıdaki ARCY öncelik puanı farklı araştırma ölçümleridir.'));
    }
    for(const part of details.sections){
     const section=el('section','arcy-radar-readable-info-section');
@@ -196,6 +203,9 @@
     section.append(el('strong','arcy-radar-readable-info-label',part.title),el('p','arcy-radar-readable-info-copy',part.text));
     sheet.append(section);
    }
+   const footer=el('section','arcy-radar-readable-info-section');
+   footer.append(el('p','arcy-radar-readable-info-copy','Yatırım tavsiyesi değildir.'));
+   sheet.append(footer);
    doc.body.append(sheet);
    const viewport=Math.max(200,doc.documentElement.clientWidth),vh=Math.max(240,window.innerHeight||800);
    const w=Math.min(440,viewport-24);
