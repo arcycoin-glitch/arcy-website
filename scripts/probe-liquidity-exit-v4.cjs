@@ -42,12 +42,22 @@ const pct=(a,p)=>a[Math.min(a.length-1,Math.ceil(a.length*p)-1)];
     const first=await exit.analyze({network,pool:candidate.pair,tokenIn:candidate.token,deadlineMs:30000,timeoutMs:8000});
     lat.push(first.cost.ms);calls.push(first.cost.rpcCalls);
     await sleep(500);
-    const again=await exit.analyze({network,pool:candidate.pair,tokenIn:candidate.token,pinnedBlock:first.block.number,deadlineMs:30000,timeoutMs:8000});
-    const reproducible=again.block.hash===first.block.hash&&JSON.stringify(again.state)===JSON.stringify(first.state)&&JSON.stringify(again.quotes)===JSON.stringify(first.quotes);
+    // The independent pinned-block replay also exercises a redundant amount where
+    // the original ladder has three distinct, successful sizes. It adds no extra
+    // analysis or read budget. Compare every quote including the repeated row.
+    const eligibleDuplicate=first.quotes.length===3&&first.quotes.every(q=>q.state==='VERIFIED')&&new Set(first.quotes.map(q=>q.amountIn)).size===3;
+    const requested=eligibleDuplicate?[...first.quotes.map(q=>q.amountIn),first.quotes[0].amountIn]:undefined;
+    const again=await exit.analyze({network,pool:candidate.pair,tokenIn:candidate.token,pinnedBlock:first.block.number,deadlineMs:30000,timeoutMs:8000,...(requested?{amountsIn:requested}:{})});
+    const expected=eligibleDuplicate?[first.quotes[0],...first.quotes]:first.quotes;
+    const duplicateCheck=eligibleDuplicate?{rowsBefore:first.quotes.length,rowsAfter:again.quotes.length,distinctAmounts:3,rpcCallsBefore:first.cost.rpcCalls,rpcCallsAfter:again.cost.rpcCalls,
+     primaryCallsBefore:first.cost.primaryCalls,primaryCallsAfter:again.cost.primaryCalls,crossCheckCallsBefore:first.cost.crossCheckCalls,crossCheckCallsAfter:again.cost.crossCheckCalls,
+     crossCheckBefore:first.evidence.crossCheck.state,crossCheckAfter:again.evidence.crossCheck.state}:null;
+    const reproducible=again.block.hash===first.block.hash&&JSON.stringify(again.state)===JSON.stringify(first.state)&&JSON.stringify(again.quotes)===JSON.stringify(expected);
+    if(duplicateCheck&&(!reproducible||duplicateCheck.rowsAfter!==4))throw Object.assign(Error('Duplicate quote changed pinned result'),{code:'QUOTE_MODEL_MISMATCH'});
     Object.assign(row,{ok:reproducible&&first.quotes.some(q=>q.state==='VERIFIED'),model:first.model,block:first.block.number,
      poolKey:{currency0:first.pool.currency0,currency1:first.pool.currency1,fee:first.pool.fee,tickSpacing:first.pool.tickSpacing,hooks:first.pool.hooks},
      evidenceClass:first.evidence.class,crossCheck:first.evidence.crossCheck.state,verifiedQuotes:first.quotes.filter(q=>q.state==='VERIFIED').length+'/'+first.quotes.length,
-     fee:first.fee,rpcCalls:first.cost.rpcCalls,ms:first.cost.ms,reproducible});
+     fee:first.fee,rpcCalls:first.cost.rpcCalls,ms:first.cost.ms,reproducible,duplicateCheck});
    }catch(e){Object.assign(row,{ok:false,...exit.classifyFailure(e)});}
    results.push(row);notice('exit-v4-'+network+'-'+candidate.pair.slice(2,10),row);
    await sleep(600);

@@ -8,7 +8,7 @@ const root = new URL('../', import.meta.url);
 const html = fs.readFileSync(new URL('index.html', root), 'utf8');
 function api(file, fetch, date = Date) {
   const evidence=fs.readFileSync(new URL('lib/unlock-evidence.js',root),'utf8').replaceAll('export const','const');
-  const context = vm.createContext({fetch, Date: date, URL, URLSearchParams, process, AbortSignal, core: createRequire(import.meta.url)('../lib/unlock-core.cjs')});
+  const context = vm.createContext({fetch, Date: date, URL, URLSearchParams, process, AbortSignal, core: {...createRequire(import.meta.url)('../lib/unlock-core.cjs'),onchainEvents:async()=>({events:[],rejected:[]})}});
   vm.runInContext(evidence,context);
   vm.runInContext(fs.readFileSync(new URL(file, root), 'utf8').replace(/^import .*(?:unlock-evidence|unlock-core).*;\r?\n/gm,'').replace('export default async function handler', 'async function handler'), context);
   return context;
