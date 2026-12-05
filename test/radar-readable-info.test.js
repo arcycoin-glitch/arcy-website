@@ -9,7 +9,7 @@ const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
 const real='ARCY sıralaması #2 — MARKET_OPPORTUNITY_WATCH; Öncelik puanı 52.28/100 (yükseliş olasılığı değildir), veri kapsamı %100; En güçlü ölçütler: likidite/çıkış, organik hacim; Hacim $65K, likidite $224K, 24s -0.0%; Sıkışma: COMPRESSION_EMERGING; Değerleme: piyasa değeri $7.8M, FDV $7.9M, ağ içi göreli değerleme yüzdeliği 55; Kimlik: METADATA_CROSS_CORROBORATED, proje profili SELF_PUBLISHED_PROJECT_SITE, profil 68/100; Uyarılar: SUSPICIOUS_ACTIVITY, UNLOCK_SCHEDULE_NOT_MEASURED, ISSUER_NOT_OFFICIALLY_VERIFIED; Ölçülemeyen: yok; Güvenlik garantisi değildir, kontrat ve çıkış koşulları bağımsız incelenmelidir; Veri 2026-11-20 16:11 UTC';
 test('V8 research Info: precise metrics and negative findings survive Turkish translation',()=>{
  const x=addon.translateReason(real);
- assert.equal(x.sections.length,11);
+ assert.equal(x.sections.length,10);
  assert.match(x.full,/52\.28\/100/);
  assert.match(x.full,/veri kapsamı %100/);
  assert.match(x.full,/24s hacim \$65K/);
@@ -18,11 +18,29 @@ test('V8 research Info: precise metrics and negative findings survive Turkish tr
  assert.match(x.full,/Şüpheli işlem etkinliği sinyali/);
  assert.match(x.full,/Token kilit açılış takvimi ölçülmedi/);
  assert.match(x.full,/resmî kaynaklarla doğrulanamadı/);
- assert.match(x.full,/Güvenlik garantisi değildir/);
+ assert.doesNotMatch(x.full,/Güvenlik garantisi değildir|yatırım önerisi değil|yükseliş olasılığı değildir/);
  assert.match(x.full,/2026-11-20 16:11 UTC/);
  assert.doesNotMatch(x.full,/MARKET_OPPORTUNITY_WATCH|COMPRESSION_EMERGING|SUSPICIOUS_ACTIVITY|ISSUER_NOT_OFFICIALLY_VERIFIED/);
  assert.equal(x.sections[7].title,'Risk ve dikkat noktaları');
- assert.equal(x.sections[9].title,'Bağımsız kontrol uyarısı');
+ assert.equal(x.sections[9].title,'Veri zamanı (UTC)');
+});
+test('Radar Info removes generic disclaimers from cached semicolon and middle-dot explanations while retaining factual warnings',()=>{
+ const input='ARCY sıralaması #1 — STRONG_RESEARCH_SIGNAL; Öncelik puanı 55.66/100 (yükseliş olasılığı değildir), veri kapsamı %85; Değerleme: piyasa değeri $45.4M, FDV $45.4M (araştırma sinyali, 2x/10x getiri tahmini değildir); Uyarılar: ORGANIC_DEMAND_NOT_VERIFIED, UNLOCK_SCHEDULE_NOT_MEASURED; Güvenlik garantisi değildir, kontrat ve çıkış koşulları bağımsız incelenmelidir; Veri 2026-12-05 06:19 UTC';
+ for(const raw of [input,input.replaceAll('; ',' · ')]){
+  const x=addon.translateReason(raw);
+  assert.doesNotMatch(x.full,/yatırım önerisi değil|yükseliş olasılığı değildir|2x\/10x|Güvenlik garantisi değildir/);
+  assert.match(x.full,/55\.66\/100/);
+  assert.match(x.full,/veri kapsamı %85/);
+  assert.match(x.full,/organik talep bağımsız katılımcı kanıtıyla doğrulanamadı/);
+  assert.match(x.full,/Token kilit açılış takvimi ölçülmedi/);
+  assert.match(x.full,/2026-12-05 06:19 UTC/);
+ }
+ const noRisk=addon.translateReason('Uyarılar: yapılan kontrollerde yok (risksizlik kanıtı değildir)');
+ assert.match(noRisk.full,/yapılan kontrollerde yok/);
+ assert.doesNotMatch(noRisk.full,/risksizlik kanıtı değildir/);
+ const js=read('search/radar-info-readable.js');
+ assert.equal((js.match(/Yatırım tavsiyesi değildir\./g)||[]).length,1);
+ assert.match(js,/sheet\.append\(footer\);\s*doc\.body\.append\(sheet\)/);
 });
 test('Unknown risk and category codes are never hidden or invented',()=>{
  const x=addon.translateReason('ARCY sıralaması #1 — NEW_UNKNOWN_SIGNAL; Uyarılar: UNKNOWN_NEW_RISK');
