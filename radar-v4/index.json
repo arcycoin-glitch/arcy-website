@@ -2,6 +2,36 @@
  "schema": "arcy-radar-v4-snapshot-index/1",
  "revisions": [
   {
+   "generatedAt": "2026-12-05T10:24:58.776Z",
+   "engineCommit": "47a7634dc2a08be4131e393a7f073738bf9cc141",
+   "sections": {
+    "arc": {
+     "status": "BUILT",
+     "asOf": "2026-12-05T10:17:39.188Z",
+     "shown": 10,
+     "carriedForward": false
+    },
+    "ethereum": {
+     "status": "BUILT",
+     "asOf": "2026-12-05T10:17:41.534Z",
+     "shown": 10,
+     "carriedForward": false
+    },
+    "robinhood": {
+     "status": "BUILT",
+     "asOf": "2026-12-05T10:20:59.411Z",
+     "shown": 10,
+     "carriedForward": false
+    },
+    "pons": {
+     "status": "BUILT",
+     "asOf": "2026-12-05T10:17:40.240Z",
+     "shown": 10,
+     "carriedForward": false
+    }
+   }
+  },
+  {
    "generatedAt": "2026-12-05T08:28:25.488Z",
    "engineCommit": "9651ebbc038f8eca36dfbba2d530542cf3714c99",
    "sections": {
@@ -2486,36 +2516,6 @@
     "pons": {
      "status": "BUILT",
      "asOf": "2026-11-28T04:19:53.987Z",
-     "shown": 10,
-     "carriedForward": false
-    }
-   }
-  },
-  {
-   "generatedAt": "2026-11-28T02:24:03.380Z",
-   "engineCommit": "d8cf4e1468a978418633bed83158bd11f2b4af86",
-   "sections": {
-    "arc": {
-     "status": "BUILT",
-     "asOf": "2026-11-28T02:20:28.289Z",
-     "shown": 10,
-     "carriedForward": false
-    },
-    "ethereum": {
-     "status": "BUILT",
-     "asOf": "2026-11-28T02:20:31.611Z",
-     "shown": 10,
-     "carriedForward": false
-    },
-    "robinhood": {
-     "status": "BUILT",
-     "asOf": "2026-11-28T02:20:27.667Z",
-     "shown": 10,
-     "carriedForward": false
-    },
-    "pons": {
-     "status": "BUILT",
-     "asOf": "2026-11-28T02:20:27.667Z",
      "shown": 10,
      "carriedForward": false
     }
