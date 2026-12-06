@@ -77,7 +77,7 @@ async function poolLiquidity(p,{network,token,r,toBlock,usdOf}){
  const value=tokAmt*x.price*q.usd+quoteAmt*q.usd;
  if(!Number.isFinite(value)||value<0)throw code('POOL_TVL_INVALID');return value;
 }
-async function inspect(network,address,primary,{rpc=M.rpcFor?.(network),ethRpc,usdOf,block,now=Date.now(),maxCalls=MAX_CALLS,timeoutMs=TIMEOUT_MS,durable=false,maxPools=MAX_POOLS,withLiquidity=durable}={}){
+async function inspect(network,address,primary,{rpc=M.rpcFor?.(network),ethRpc,usdOf,block,now=Date.now(),maxCalls=MAX_CALLS,timeoutMs=TIMEOUT_MS,durable=false,maxPools=MAX_POOLS,withLiquidity=durable,resolveHistorical}={}){
  const token=String(address||'').toLowerCase(),profile={calls:0,ms:0,pools:0,swaps:0,splits:0,reason:null},t0=Date.now();
  const pools=[...new Set((primary?.volume24h?.evidence||[]).flatMap(e=>Array.isArray(e?.pairs)?e.pairs:[]).map(x=>String(x).toLowerCase()))].sort();
  const limits=LIMITS[network];
@@ -95,7 +95,7 @@ async function inspect(network,address,primary,{rpc=M.rpcFor?.(network),ethRpc,u
   const dec=new Map();const decimals=async a=>{if(dec.has(a))return dec.get(a);const d=a===M.NATIVE?M.QUOTES[network]?.[a]?.decimals??18:Number(words(await call(a,'0x313ce567'))[0]);if(!Number.isInteger(d)||d<0||d>36)throw code('TOKEN_DECIMALS_INVALID');dec.set(a,d);return d;};
   let usd=0;const parts=[];
   for(const p of pools){const acc=[],seen=new Set();let kind,quote,quoteIs0,quoteIdx,t0c;
-   if(ID.test(p)){kind='V4';const v=M.V4[network];if(!v)throw code('V4_NOT_DEPLOYED');const k=await M.v4Key(p,{network,rpc:r,call,block:'0x'+toBlock.toString(16)});
+   if(ID.test(p)){kind='V4';const v=M.V4[network];if(!v)throw code('V4_NOT_DEPLOYED');const k=await M.v4Key(p,{network,rpc:r,call,block:'0x'+toBlock.toString(16),resolveHistorical});
     if(![k.currency0,k.currency1].includes(token))throw code('POOL_DOES_NOT_CONTAIN_TOKEN');quote=k.currency0===token?k.currency1:k.currency0;quoteIs0=k.currency0===quote;
     await logs(r,{address:v.poolManager,topics:[TOPIC.V4,p]},w.from.n,toBlock,limits,acc,seen,state);}
    else if(ADDR.test(p)&&!(t0c=addrOf(await call(p,'0x0dfe1681').catch(e=>{if(e.code==='ONCHAIN_BUDGET_EXHAUSTED'||e.code==='ONCHAIN_TIMEOUT')throw e;return null;})))){
