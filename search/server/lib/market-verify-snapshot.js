@@ -32,11 +32,16 @@ async function load({fetcher=globalThis.fetch,now=Date.now(),env=process.env}={}
  })();
  return pending;
 }
+function recordFresh(entry,now){
+ const age=now-Date.parse(entry.computedAt);
+ return age>=-60000&&age<=FRESH_MS;
+}
 // Returns a secondary volume24h field from a fresh, scope-compatible snapshot record, or {reason}.
 function volumeField(doc,network,token,primary,{now=Date.now()}={}){
  if(!doc)return {reason:'VOLUME_SNAPSHOT_UNAVAILABLE'};
  const age=now-Date.parse(doc.generatedAt);if(!(age>=-60000&&age<=FRESH_MS))return {reason:'VOLUME_SNAPSHOT_STALE'};
  const e=doc.entries[network+':'+String(token).toLowerCase()];const f=e?.volume24h;
+ if(e?.computedAt!=null&&!recordFresh(e,now))return {reason:'VOLUME_SNAPSHOT_STALE'};
  if(!f)return {reason:e?.volumeReason||'VOLUME_SNAPSHOT_NO_RECORD'};
  const ev=f.evidence?.[0],cov=Number(ev?.coverageOfProviderVolume);
  if(f.dataState!=='DATA_FOUND'||!(Number(f.value)>=0)||!Number.isFinite(cov)||cov<COVERAGE_MIN||cov>1||!Array.isArray(ev?.pairs)||!ev.pairs.length||!ev.pairs.every(p=>POOL.test(p)))return {reason:'VOLUME_SNAPSHOT_RECORD_INVALID'};
@@ -44,12 +49,21 @@ function volumeField(doc,network,token,primary,{now=Date.now()}={}){
  if(!ev.pairs.every(p=>provider.has(p)))return {reason:'VOLUME_SNAPSHOT_SCOPE_CHANGED'};
  return {field:{...f,freshness:{...(f.freshness||{}),state:'SNAPSHOT',snapshotGeneratedAt:doc.generatedAt,ageMs:Math.max(0,age)}}};
 }
+// Persisted, hash-proven V4 PoolKeys (#365/#367). A PoolKey is immutable, so a stored key never goes stale; the CALLER re-proves
+// keccak256(abi.encode(PoolKey)) == poolId before use, so the document is trusted for nothing.
+const A40=/^0x[0-9a-f]{40}$/;
+function v4KeyFor(doc,network,id){
+ const k=doc?.v4Keys?.[network+':'+String(id).toLowerCase()];
+ if(!k||![k.currency0,k.currency1,k.hooks].every(a=>typeof a==='string'&&A40.test(a))||!Number.isInteger(k.fee)||!Number.isInteger(k.tickSpacing)||k.fee<0||k.fee>0xffffff||Math.abs(k.tickSpacing)>0x800000||k.tickSpacing===0x800000)return null;
+ return {currency0:k.currency0,currency1:k.currency1,fee:k.fee,tickSpacing:k.tickSpacing,hooks:k.hooks};
+}
 // Provider-independent record (#367): 24h volume + same-block TVL over the token's persisted REGISTRY pool list (factory-discovered and
 // previously provider-observed pools, every one re-proved on-chain by the volume engine). No provider value is needed to read it.
 function discoveredVolumeField(doc,network,token,{now=Date.now()}={}){
  if(!doc)return {reason:'VOLUME_SNAPSHOT_UNAVAILABLE'};
  const age=now-Date.parse(doc.generatedAt);if(!(age>=-60000&&age<=FRESH_MS))return {reason:'VOLUME_SNAPSHOT_STALE'};
  const e=doc.entries[network+':'+String(token).toLowerCase()],f=e?.volumeDiscovered;
+ if(e?.computedAt!=null&&!recordFresh(e,now))return {reason:'VOLUME_SNAPSHOT_STALE'};
  if(!f)return {reason:e?.volumeDiscoveredReason||'VOLUME_REGISTRY_NO_RECORD'};
  const ev=f.evidence?.[0];
  if(f.dataState!=='DATA_FOUND'||!(Number(f.value)>=0)||ev?.method!=='arcy-market-volume-1'||!Array.isArray(ev.pairs)||!ev.pairs.length||!ev.pairs.every(p=>POOL.test(p))||!Array.isArray(ev.pools)||ev.pools.length!==ev.pairs.length)return {reason:'VOLUME_REGISTRY_RECORD_INVALID'};
@@ -59,5 +73,13 @@ function registryPools(doc,network,token,{now=Date.now()}={}){
  const r=doc?.registry?.[network+':'+String(token).toLowerCase()];if(!r||!Array.isArray(r.pools))return [];
  return r.pools.filter(x=>x&&POOL.test(String(x.pool))&&Number.isFinite(Date.parse(x.lastSeen))&&now-Date.parse(x.lastSeen)<=REGISTRY_MAX_AGE_MS).map(x=>String(x.pool).toLowerCase());
 }
+// RPC errors may carry numeric JSON-RPC codes. Keep failures explicit and bounded,
+// without allowing malformed reason values to crash the snapshot writer.
+function normalizeReason(value,fallback='VOLUME_JOB_FAILED'){
+ if(Number.isSafeInteger(value))return 'RPC_ERROR_'+value;
+ if(typeof value!=='string')return fallback;
+ const reason=value.trim().slice(0,120);
+ return /^[A-Z][A-Z0-9_-]*(?: \([^\r\n]*)?$/.test(reason)?reason:fallback;
+}
 function _reset(){cached=null;pending=null;}
-module.exports={load,volumeField,discoveredVolumeField,registryPools,REGISTRY_MAX_AGE_MS,valid,SCHEMA,FRESH_MS,COVERAGE_MIN,REF,FILE,_reset};
+module.exports={normalizeReason,load,v4KeyFor,volumeField,discoveredVolumeField,registryPools,REGISTRY_MAX_AGE_MS,valid,SCHEMA,FRESH_MS,COVERAGE_MIN,REF,FILE,_reset};
