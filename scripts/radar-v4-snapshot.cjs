@@ -9,7 +9,7 @@
 // Never deploys, never writes Railway, never publishes an invalid snapshot (exit code 3 instead).
 const fs=require('node:fs'),path=require('node:path');
 const engine=require('../lib/radar-v2/intel/engine'),S=require('../lib/radar-v2/v4-snapshot'),MM=require('../lib/radar-v2/intel/market-memory');
-const {sections}=require('./probe-radar-intel.cjs');
+const {sections}=require('./probe-radar-intel.cjs'),BM=require('./radar-benchmark.cjs');
 const arg=k=>{const i=process.argv.indexOf('--'+k);return i>0?process.argv[i+1]:null;};
 async function main(){
  const out=arg('out');if(!out)throw Error('USAGE: --out file');
@@ -43,7 +43,9 @@ async function main(){
  }
  const s=await sections();
  const rpc={arc:require('../search/server/lib/arc-rpc').rpc,robinhood:require('../search/server/lib/robinhood-rpc').rpc,ethereum:require('../search/server/lib/eth').rpc};
- const limits={unregisteredOnchain:Number(process.env.RADAR_V4_ONCHAIN_PER_NETWORK||6),rpcPerNetwork:Number(process.env.RADAR_V4_RPC_PER_NETWORK||900),
+ // Discovery breadth: DEX Screener reads are batched (30 contracts per call), so these caps cost a few requests, no RPC.
+ const limits={universeMaxByNetwork:{arc:150,ethereum:90,robinhood:200},ponsLedgerMarket:true,ponsLedgerMarketMax:30,
+  unregisteredOnchain:Number(process.env.RADAR_V4_ONCHAIN_PER_NETWORK||6),rpcPerNetwork:Number(process.env.RADAR_V4_RPC_PER_NETWORK||900),
   httpPerRun:Number(process.env.RADAR_V4_HTTP_PER_RUN||200),concurrency:1,maxCandidatesPerNetwork:60,crossCheckFetcher:global.fetch,universeFetcher:global.fetch};
  // V6: provider OHLCV (bounded, cached on the data branch) for the compression engine, and live re-check of reviewed official pages.
  const OH=require('./radar-ohlcv.cjs'),ohPath=arg('ohlcv-cache');
@@ -54,6 +56,8 @@ async function main(){
  if(ofPath&&fs.existsSync(ofPath)){try{const d=JSON.parse(fs.readFileSync(ofPath,'utf8'));if(d?.version==='arcy-official-cache-1'&&d.entries&&typeof d.entries==='object')
   for(const [k,e] of Object.entries(d.entries))if(/^\d+:0x[0-9a-f]{40}$/.test(k)&&e?.dossier?.source==='BUILDER_LIVE_CHECK'&&Number.isFinite(Date.parse(e.at)))ofCache[k]=e;}catch{}}
  limits.officialCache=ofCache;
+ const arcPoolAccess=require('../lib/radar-v2/sources').geckoAccess(process.env);
+ if(arcPoolAccess.mode==='demo'||arcPoolAccess.mode==='keyless'&&process.env.RADAR_OHLCV_KEYLESS==='1')limits.arcPoolAccess=arcPoolAccess;
  limits.ohlcv=oh.fn||undefined;limits.ohlcvMax=Number(process.env.RADAR_OHLCV_PER_NETWORK||10);limits.officialFetcher=global.fetch;
  // V8: verified critical risk veto, evidence-calibrated opportunity priority, up to 10 visible candidates per network.
  limits.customFilter=process.env.RADAR_CUSTOM_FILTER_ENABLED==='true';
@@ -76,7 +80,7 @@ limits.ohlcvHasCached=(network,row)=>Boolean(ohCache.entries[NETWORKS[network].c
  const snap=S.merge(previous,S.build(result,s.out,{commit:process.env.GITHUB_SHA||null}),{requireRankVersion:limits.customFilter?require('../lib/radar-v2/intel/custom-filter').VERSION:null});
  const historyRemoved=S.applyMemory(snap,result.marketMemory);
  snap.marketMemoryStatus={version:MM.VERSION,status:memoryStatus,contracts:Object.keys(result.marketMemory.entries).length,carriedRowsRemovedByHistory:historyRemoved};
- snap.run={sectionTiming:s.timing,elapsedMs:Date.now()-t0,limits:{...limits,ponsLaunchLedger:Array.isArray(limits.ponsLaunchLedger)?limits.ponsLaunchLedger.length:0,ponsMembership:Boolean(limits.ponsMembership),ohlcv:Boolean(limits.ohlcv),officialCache:Object.keys(ofCache).length,officialFetcher:true,crossCheckFetcher:true,universeFetcher:true}};
+ snap.run={sectionTiming:s.timing,elapsedMs:Date.now()-t0,peakRssMb:Math.round(process.resourceUsage().maxRSS/1024),limits:{...limits,arcPoolAccess:limits.arcPoolAccess?.mode||null,ponsLaunchLedger:Array.isArray(limits.ponsLaunchLedger)?limits.ponsLaunchLedger.length:0,ponsMembership:Boolean(limits.ponsMembership),ohlcv:Boolean(limits.ohlcv),officialCache:Object.keys(ofCache).length,officialFetcher:true,crossCheckFetcher:true,universeFetcher:true}};
  snap.run.sectionHealth=Object.fromEntries(Object.keys(require('../lib/radar-v2/sources').NETWORKS).map(n=>[n,{
   intakeOk:s.out[n]?.ok===true,http:s.timing[n]?.http||null,error:s.timing[n]?.error||null,
   engineSource:result.networks[n]?.source?.status||'NO_ENGINE_RESULT',sourceRadarAsOf:snap.sections[n]?.sourceRadarAsOf||null,
@@ -122,9 +126,10 @@ limits.ohlcvHasCached=(network,row)=>Boolean(ohCache.entries[NETWORKS[network].c
  const summary={};
  for(const [n,x] of Object.entries(snap.sections))summary[n]={legacyTop:(x.legacyTop||[]).length,legacyKept:(x.legacyTop||[]).filter(a=>x.rows.some(r=>r.address===a)).length,status:x.status,carriedForward:!!x.carriedForward,shown:x.rows.length,counts:x.counts,categories:x.categories,bySource:x.bySource,history:x.historyCoverage,
   shortfall:x.display?.shortfall||null,rows:x.rows.map(r=>[r.symbol,r.opportunity.displayTier,r.opportunity.score,JSON.stringify(r.opportunity.dimensions),r.opportunity.divergence?.signal,r.discovery.reason,r.address.slice(0,10)])};
- console.log(JSON.stringify({generatedAt:snap.generatedAt,cost:snap.cost,run:snap.run,riskLedger:riskSummary,summary},null,1));
+ console.log(JSON.stringify({generatedAt:snap.generatedAt,benchmark:BM.summarize(snap),cost:snap.cost,run:snap.run,riskLedger:riskSummary,summary},null,1));
  if(process.env.GITHUB_ACTIONS==='true'){
   const esc=x=>String(x).replace(/%/g,'%25').replace(/\r/g,'%0D').replace(/\n/g,'%0A');
+  for(const [n,b] of Object.entries(BM.summarize(snap).sections))console.log('::notice title=radar-benchmark '+n+'::'+esc(JSON.stringify(b)).slice(0,3800));
   console.log('::notice title=radar-v4 cost::'+esc(JSON.stringify({generatedAt:snap.generatedAt,cost:snap.cost,run:snap.run,registry:snap.registry,memory:snap.marketMemoryStatus})));
   // GitHub truncates annotation messages near 4 KB: one compact header + one compact row list per section.
   console.log('::notice title=radar-v5 universe::'+esc(JSON.stringify(Object.fromEntries(Object.entries(snap.sections).filter(([,x])=>x.universe).map(([n,x])=>[n,{explorer:x.universe.explorer,
