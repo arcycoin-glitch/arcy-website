@@ -19,11 +19,17 @@ function project(field,context,now=Date.now()){
   if(typeof e.eventAmount!=='string'||!/^(?:0|[1-9]\d*)(?:\.\d{1,18})?$/.test(e.eventAmount)||!/[1-9]/.test(e.eventAmount))return null;
   if(typeof e.percentOfTotalSupply!=='number'||!(e.percentOfTotalSupply>0&&e.percentOfTotalSupply<=100))return null;
   if(!ADDRESS.test(String(e.recipient||''))||!ADDRESS.test(String(e.owner||''))||!/^0x[0-9a-f]+$/i.test(e.block||''))return null;
+  const claimComparison=rec.claim?{
+   publisher:rec.claim.publisher,sourceUrl:rec.claim.sourceUrl,statement:rec.claim.statement,
+   expectedQuarterlyAmount:rec.claim.quarterlyAmount,observedQuarterlyAmount:e.eventAmount,
+   status:e.eventAmount===rec.claim.quarterlyAmount?'AMOUNT_ALIGNS':'AMOUNT_DIFFERS',
+   scope:'Compares the proposed quarterly installment with the funded next release at the pinned block. A later governance change can alter the amount or funding.'
+  }:null;
   return {kind:'SCHEDULED_UNLOCK',executed:false,scheduleStatus:'SCHEDULED',verification:'ONCHAIN_VERIFIED_SCHEDULE',
    chainId:1,network:'ethereum',token,symbol:rec.symbol,vestingContract:rec.vestingContract,date:field.value,amount:e.eventAmount,
    percentOfTotalSupply:e.percentOfTotalSupply,allocationCategory:rec.allocationCategory,
    source:'Uniswap UNIVesting contract state (Ethereum, pinned block) + governance proposal 93',sourceUrl:rec.sourceUrl,
-   recipient:e.recipient,owner:e.owner,block:e.block,revocable:true,caveat:CAVEAT};
+   recipient:e.recipient,owner:e.owner,block:e.block,revocable:true,caveat:CAVEAT,...(claimComparison?{claimComparison}:{})};
  }catch{return null;}
 }
 module.exports={project,CAVEAT};

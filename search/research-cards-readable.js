@@ -219,8 +219,28 @@
   const pre=section.querySelector('details.advanced-proof pre');
   try{return pre?JSON.parse(pre.textContent):null;}catch{return null;}
  }
+ function renderSupplyClaim(section){
+  const proof=section.querySelector('[data-scheduled-unlock="1"]');
+  if(!proof||proof.querySelector('[data-supply-claim]'))return;
+  const u=cardJson(section)?.scheduledUnlock,claim=u?.claimComparison;
+  if(u?.kind!=='SCHEDULED_UNLOCK'||u.executed!==false||
+     claim?.sourceUrl!=='https://gov.uniswap.org/t/executed-unification-proposal/25881'||
+     !['AMOUNT_ALIGNS','AMOUNT_DIFFERS'].includes(claim.status)||
+     typeof claim.statement!=='string'||!/^\d+$/.test(claim.expectedQuarterlyAmount)||
+     claim.observedQuarterlyAmount!==u.amount||!/^0x[0-9a-f]+$/i.test(u.block))return;
+  const expected=Number(claim.expectedQuarterlyAmount).toLocaleString('en-US');
+  const relation=claim.status==='AMOUNT_ALIGNS'?'matches':'differs from';
+  const line=el('p','proof-scope',claim.statement+' The funded next installment '+relation+
+   ' the '+expected+' UNI implied quarterly amount at block '+u.block+'.');
+  line.dataset.supplyClaim='1';
+  const link=el('a','','Published governance statement');
+  link.href=claim.sourceUrl;link.target='_blank';link.rel='noopener noreferrer';
+  proof.append(line,link);
+ }
  function enhance(section){
-  const id=section.dataset.cardId;if(id!=='holders'&&id!=='mechanics')return;
+  const id=section.dataset.cardId;
+  if(id==='supply')return renderSupplyClaim(section);
+  if(id!=='holders'&&id!=='mechanics')return;
   if(section.querySelector(':scope > .arcy-rc-disclosure'))return;
   const card=cardJson(section);if(!card||!card.fields)return; // not scanned yet: the original card already says so
   // Preserve the exact four original metrics and their existing evidence controls.
