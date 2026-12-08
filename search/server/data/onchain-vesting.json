@@ -10,6 +10,12 @@
   "deploymentUrl": "https://raw.githubusercontent.com/Uniswap/protocol-fees/main/README.md",
   "reviewedAt": "2026-11-27T00:00:00Z",
   "projectId": "uniswap",
-  "projectName": "Uniswap"
+  "projectName": "Uniswap",
+  "claim": {
+   "publisher": "Uniswap Governance",
+   "sourceUrl": "https://gov.uniswap.org/t/executed-unification-proposal/25881",
+   "statement": "The executed UNIfication proposal sets a 20 million UNI annual growth budget distributed quarterly.",
+   "quarterlyAmount": "5000000"
+  }
  }
 ]

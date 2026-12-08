@@ -16,6 +16,17 @@ test('supply card projection: valid UNI schedule is scheduled, not executed, wit
   assert.equal(p.kind, 'SCHEDULED_UNLOCK'); assert.equal(p.executed, false); assert.equal(p.revocable, true);
   assert.equal(p.allocationCategory, reg.allocationCategory); assert.match(p.caveat, /not an executed transaction/);
 });
+test('attributed proposal comparison is scoped to the funded amount at the pinned block', () => {
+  const agree = sched.project(field(), ctx, NOW);
+  assert.equal(agree.claimComparison.status, 'AMOUNT_ALIGNS');
+  assert.equal(agree.claimComparison.sourceUrl, reg.claim.sourceUrl);
+  assert.equal(agree.block, '0x10');
+  const changed = sched.project(field({}, { eventAmount: '4000000' }), ctx, NOW);
+  assert.equal(changed.claimComparison.status, 'AMOUNT_DIFFERS');
+  assert.equal(changed.claimComparison.observedQuarterlyAmount, '4000000');
+  assert.equal(changed.executed, false);
+});
+
 test('supply card projection: wrong token, wrong vesting contract, past date, bad amount are all rejected', () => {
   assert.equal(sched.project(field(), { address: addr(9) }, NOW), null);
   assert.equal(sched.project(field({}, { vestingContract: addr(9) }), ctx, NOW), null);

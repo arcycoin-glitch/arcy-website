@@ -55,13 +55,24 @@ jobs:
         continue-on-error: true
         with:
           github-token: ${{ github.token }}
-          run-id: 46480375060
+          run-id: 47509206173
           name: market-verify-snapshot
           path: out/market-verify/pool-key-seed
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.DATA_REF }}
+          path: previous-market
+          sparse-checkout: market-verify/snapshot.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - name: Build snapshot
         env:
           MARKET_VERIFY_BUDGET_MS: '2700000'
-        run: node scripts/market-verify-snapshot.cjs --out out/market-verify/snapshot.json --key-seed out/market-verify/pool-key-seed/snapshot.json
+        run: >-
+          node scripts/market-verify-snapshot.cjs
+          --out out/market-verify/snapshot.json
+          --previous previous-market/market-verify/snapshot.json
+          --key-seed out/market-verify/pool-key-seed/snapshot.json
       - name: Publish to data-only branch (main only)
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
