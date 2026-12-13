@@ -385,3 +385,22 @@ test('V5-23. observed 2026-11-20 Robinhood rows: WANTED (+1280%), RUGPULL (+575%
  assert.ok(C.BLOCKED.has('SELF_DECLARED_RUG_OR_SCAM'));
  const out=E.selectDisplay([wanted,maxx],{network:'robinhood',now:NOW});assert.equal(out.length,0);
 });
+
+test('Arc exact-market retry recovers both discovery sources and quote-only omissions within budget',()=>{
+ const [a,b,c,d,e,f,g,h]=[901,902,903,904,905,906,907,908].map(A);
+ const work=[a,b,c,d,e,f,g,h].map(address=>({address}));
+ const explorer=new Map([a,b,c,d,e].map(x=>[x,{}]));
+ const pools=new Map([f,g,h].map(x=>[x,{}]));
+ const markets=new Map([
+  [a,[{side:'quote',token:a}]],
+  [b,[]],
+  [c,[{side:'base',token:c}]],
+  [d,{error:'RATE_LIMIT'}],
+  [e,[{side:'base',token:h}]],
+  [g,[{side:'base',token:g}]]
+ ]);
+ const pick=n=>U.arcPairRetryCandidates(work,markets,explorer,pools,n).map(q=>q.address);
+ assert.deepEqual(pick(0),[]);
+ assert.deepEqual(pick(2),[a,f]);
+ assert.deepEqual(pick(24),[a,f,b,h,e]);
+});
