@@ -76,6 +76,7 @@ async function main(){
 // only uncached pools compete for the bounded provider-call allowance.
 const {NETWORKS}=require('../lib/radar-v2/sources');
 limits.ohlcvHasCached=(network,row)=>Boolean(ohCache.entries[NETWORKS[network].chainId+':'+String(row.pool||'').toLowerCase()]);
+ const arcAuditPath=arg('arc-audit');if(arcAuditPath)limits.arcAudit=true;
  const result=await engine.run({sections:s.out,rpc,limits,priorRiskLedger:previous?.riskLedger||null,marketMemory:memory});
  const snap=S.merge(previous,S.build(result,s.out,{commit:process.env.GITHUB_SHA||null}),{requireRankVersion:limits.customFilter?require('../lib/radar-v2/intel/custom-filter').VERSION:null});
  const historyRemoved=S.applyMemory(snap,result.marketMemory);
@@ -101,6 +102,10 @@ limits.ohlcvHasCached=(network,row)=>Boolean(ohCache.entries[NETWORKS[network].c
   for(const n of v.sections||[])console.error('section '+n+' status',JSON.stringify({status:snap.sections[n]?.status,carriedForward:snap.sections[n]?.carriedForward||false,engineSource:result.networks?.[n]?.source||null}));
   for(const n of v.sections||[])console.error('invalid section '+n+':',JSON.stringify((snap.sections[n]?.rows||[]).map(x=>[x.rank,x.symbol,x.priceUsd,x.liquidityUsd,x.volume24hUsd,x.opportunity?.researchRank?.version,x.opportunity?.researchRank?.researchScore,x.opportunity?.identityLevel,x.opportunity?.category,x.launch?.status||null])).slice(0,3000));
   process.exitCode=3;return;}
+ if(arcAuditPath){fs.mkdirSync(path.dirname(arcAuditPath),{recursive:true});fs.writeFileSync(arcAuditPath,JSON.stringify({
+  engineCommit:snap.engineCommit,generatedAt:snap.generatedAt,source:result.networks.arc?.source,
+  candidates:result.networks.arc?.auditRows||[],discoveryRejections:result.networks.arc?.universeAudit||[],universe:snap.sections.arc?.universe||null,cost:snap.cost
+ },null,2));}
  fs.mkdirSync(path.dirname(out),{recursive:true});
  fs.writeFileSync(out,JSON.stringify(snap));
  if(memPath){fs.mkdirSync(path.dirname(memPath),{recursive:true});fs.writeFileSync(memPath,JSON.stringify(result.marketMemory));}

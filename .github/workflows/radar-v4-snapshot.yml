@@ -113,7 +113,12 @@ jobs:
           # V8: site structure and legacy engine remain unchanged; only this snapshot ranking uses the custom top-ten filter.
           RADAR_CUSTOM_FILTER_ENABLED: 'true'
           RADAR_OHLCV_KEYLESS: ${{ github.event_name != 'schedule' && '1' || '' }}
-        run: node scripts/radar-v4-snapshot.cjs --previous snap/radar-v4/snapshot.json --out snap/radar-v4/snapshot.json --index snap/radar-v4/index.json --responses snap/radar-v4/served --memory snap/radar-v4/market-memory.json --history hist/radar-v4/snapshot.json --ohlcv-cache snap/radar-v4/ohlcv-cache.json --official-cache snap/radar-v4/official-cache.json
+        run: node scripts/radar-v4-snapshot.cjs --previous snap/radar-v4/snapshot.json --out snap/radar-v4/snapshot.json --index snap/radar-v4/index.json --responses snap/radar-v4/served --memory snap/radar-v4/market-memory.json --history hist/radar-v4/snapshot.json --ohlcv-cache snap/radar-v4/ohlcv-cache.json --official-cache snap/radar-v4/official-cache.json --arc-audit /tmp/arcy-arc-audit.json
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request'
+        with:
+          name: arc-radar-candidate-audit
+          path: /tmp/arcy-arc-audit.json
       - name: Verify exact Top 10 and current engine before publishing
         id: verify
         if: env.DATA_REF == 'radar-v4-snapshots'
