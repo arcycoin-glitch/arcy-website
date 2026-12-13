@@ -404,3 +404,12 @@ test('Arc exact-market retry recovers both discovery sources and quote-only omis
  assert.deepEqual(pick(2),[a,f]);
  assert.deepEqual(pick(24),[a,f,b,h,e]);
 });
+
+test('Arc alternate discovery uses documented transaction order without changing default volume ordering',()=>{
+ const gecko=require('../lib/radar-v2/gecko');
+ const volume=gecko.pathFor('arc','top',4);
+ const transactions=gecko.pathFor('arc','top_transactions',2);
+ assert.match(volume,/page=4&sort=h24_volume_usd_desc/);
+ assert.match(transactions,/page=2&sort=h24_tx_count_desc/);
+ assert.match(gecko.pathFor('ethereum','top',1),/sort=h24_volume_usd_desc/);
+});
