@@ -257,3 +257,19 @@ test('ETR-10: extreme volume/liquidity and fresh spikes score low AND fail the m
  assert.ok(CF.compute(blue).warnings.includes('LARGE_CAP_LIMITED_ASYMMETRY'));
  assert.equal(CF.veto(blue),null,'established projects are not excluded');
 });
+
+test('Arc requires exact-pool consolidation evidence after a dated rally',()=>{
+ const Q=require('../lib/radar-v2/intel/mandatory-gates');
+ const day=86400000,today=Math.floor(NOW/day)*day;
+ const points=Array.from({length:7},(_,i)=>({t:today-(7-i)*day,h:0.104,l:0.096,c:0.1,v:2500}));
+ const history={flags:[],peak24hRisePct:140,latestPump24hAt:today-9*day,growth:{liquidityPct:-3,spanHours:96}};
+ const base=r(701,{network:'arc',volume24hUsd:4000,history,ohlcvSeries:{points}});
+ const gate=row=>Q.gate(row,{now:NOW,floor:20000})?.code??null;
+ assert.equal(gate(base),null);
+ assert.equal(gate({...base,network:'ethereum'}),'EXHAUSTED_PUMP');
+ assert.equal(gate({...base,change24hPct:140}),'EXHAUSTED_PUMP');
+ assert.equal(gate({...base,ohlcvSeries:{points:points.slice(1)}}),'EXHAUSTED_PUMP');
+ assert.equal(gate({...base,history:{...history,latestPump24hAt:null}}),'EXHAUSTED_PUMP');
+ assert.equal(gate({...base,history:{...history,growth:{liquidityPct:0}}}),'EXHAUSTED_PUMP');
+ assert.equal(gate({...base,history:{...history,flags:['LIQUIDITY_REMOVAL_OBSERVED']}}),'EXHAUSTED_PUMP');
+});
