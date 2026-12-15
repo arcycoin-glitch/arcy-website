@@ -93,7 +93,9 @@ test('the index is re-read at most every 10 minutes and explicit-address runs ne
 test('a cost-bound discovery failure keeps its measured span (no address) through restarts',async()=>{
  await storage.enqueue(A,later());
  await storage.setJob(A,{state:'FAILED',reasonCode:'HOLDER_RPC_DISCOVERY_SPAN_EXCEEDED',retryAt:later(),span:21500000,maxSpan:10000000});
- P._reset();refresh._resetDurableSync();await run();
+ // Discovery off: the one-time release of span-parked jobs stays inactive, so no slice (or network call) races this assertion.
+ const prev=process.env.ARC_HOLDER_RPC_DISCOVERY;process.env.ARC_HOLDER_RPC_DISCOVERY='off';
+ try{P._reset();refresh._resetDurableSync();await run();}finally{if(prev===undefined)delete process.env.ARC_HOLDER_RPC_DISCOVERY;else process.env.ARC_HOLDER_RPC_DISCOVERY=prev;}
  const d=diag();d.worker.tokens=P.snapshot().tokens.map(t=>({address:t.address,phase:t.phase,lastState:t.lastState,lastReason:t.lastReason,lastAdvanced:t.lastAdvanced,slices:t.slices,idleMs:t.idleMs,span:t.span,maxSpan:t.maxSpan}));
  const w=status.holderWorker(d,Date.now());
  assert.equal(w.jobs.failingSpanMaxBlocks,21500000);assert.equal(w.jobs.failingSpanLimitBlocks,10000000);
