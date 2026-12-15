@@ -189,3 +189,28 @@ test('deep scans beyond the slot limit are ordered after all other due tokens',(
  assert.deepEqual(new Set(order.slice(3)),new Set(deep.slice(1)));
  P._reset();
 });
+
+test('no re-pin livelock: head growing by more than the lag between every visit still reaches READ and COMPLETE',()=>{
+ const sim=chain();
+ return harness(sim,async()=>{
+  let r,pins=new Set();
+  for(let i=0;i<60;i++){r=await slice(50);if(r.value)break;const s=await storage.load(NAME);if(s?.block)pins.add(s.block);sim.head+=25000;}
+  assert.ok(r.value,'completed');assert.ok(pins.size<=2,'at most one re-pin');
+ });
+});
+
+test('a null anchor during TAIL or a fresh-snapshot check never deletes the verified COMPLETE snapshot',()=>{
+ const sim=chain({head:20000});
+ return harness(sim,async()=>{
+  const first=(await finish()).value,done=await storage.load(NAME);
+  sim.anchor=()=>null;
+  assert.equal((await slice()).value.block,first.block,'served, not invalidated');
+  assert.equal((await storage.snapshot(NAME)).block,first.block);
+  const realNow=Date.now;Date.now=()=>realNow()+660000;
+  try{
+   const r=await slice();assert.equal(r.value.block,first.block);assert.equal(r.value.snapshot.freshness,'STALE');
+   assert.equal((await storage.snapshot(NAME)).block,first.block);
+   assert.deepEqual((await storage.load(NAME)).addresses,done.addresses);
+  }finally{Date.now=realNow;}
+ });
+});

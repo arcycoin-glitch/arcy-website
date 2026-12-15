@@ -97,7 +97,7 @@ There is no bound on contract age: the scan is checkpointed after every window a
 `HOLDER_RPC_DISCOVERY_RECONCILIATION_EXHAUSTED` (no partial snapshot). Measured for the stuck contract: deployment block
 21,237,418, ~8.3 M blocks to head (≈8,300 `eth_getLogs` calls at the default 1000-block window, served by the primary Arc RPC
 in 160–260 ms; Blockdaemon answers 4444 pruned and is skipped by the existing history logic).
-A scan whose pin has fallen more than `ARC_HOLDER_REPIN_LAG_BLOCKS` (default 20,000) behind head re-pins to a recent block
+A scan whose pin has fallen more than `ARC_HOLDER_REPIN_LAG_BLOCKS` (default 20,000) behind head re-pins once to a recent block
 and scans the gap before READ. At most `ARC_HOLDER_DEEP_SLOTS` (default 1) scans with more than 2,000,000 blocks left go first in an
 invocation; the rest run after other due tokens. The former total-span bound, `ARC_HOLDER_RPC_DISCOVERY_MAX_BLOCKS` and the
 per-token `BENCHMARKED_SPANS` exceptions are retired. Jobs parked on `HOLDER_RPC_DISCOVERY_SPAN_EXCEEDED` are pulled forward
