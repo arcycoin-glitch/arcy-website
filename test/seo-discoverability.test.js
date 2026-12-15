@@ -41,8 +41,9 @@ test('Transparency explains evidence without advertising former Arc token as upc
  assert.match(trans,/<link rel="canonical" href="https:\/\/www\.arcyusdc\.xyz\/transparency\.html">/);
  const page=jsonLd(trans).find(e=>e['@type']==='WebPage');
  assert.equal(page.isPartOf['@id'],'https://www.arcyusdc.xyz/#website');
- assert.match(trans,/Upcoming token details/);
- assert.match(trans,/previous Arc token is a separate existing asset/);
+ assert.match(trans,/Official notice — no new token launch/);
+ assert.match(trans,/The new ARCY token has not been launched/);
+ assert.match(trans,/ARCY SEARCH has no current affiliation with, responsibility for, or operational involvement in the legacy ARCY token on Arc/);
  assert.doesNotMatch(trans,/Check ARCY's published Arc contract/);
 });
 test('SEO modifications do not restore legacy token market data or bypass data-licensing controls',()=>{
@@ -50,6 +51,7 @@ test('SEO modifications do not restore legacy token market data or bypass data-l
  assert.doesNotMatch(home,/async function loadBurn\(/);
  assert.doesNotMatch(home,/async function loadArcPrices\(/);
  assert.match(home,/<a href="\/transparency\.html">Verify<\/a>/);
- assert.match(trans,/Radar's public ranked feed is disabled until/);
+ assert.match(trans,/Market Radar ranks qualifying candidates across Arc, Ethereum, Robinhood Chain and Pons/);
+ assert.match(trans,/Rankings are subject to identity, liquidity, activity and risk gates/);
  assert.doesNotMatch(home,/https:\/\/x\.com\/Arcy_usdc/);
 });
