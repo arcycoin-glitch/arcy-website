@@ -5,10 +5,10 @@ test('ARCY coin query has a canonical source page with honest token and research
  assert.match(coin,/<title>ARCY Coin — Token Status and ARCY SEARCH Research \| ARCY<\/title>/);
  assert.match(coin,/<link rel="canonical" href="https:\/\/www\.arcyusdc\.xyz\/arcy-coin\.html">/);
  assert.match(coin,/<h1>ARCY Coin &amp; ARCY SEARCH<\/h1>/);
- assert.match(coin,/ARCY SEARCH has no current affiliation with, responsibility for, or operational involvement in the legacy ARCY token on Arc/);
- assert.match(coin,/No migration, swap, conversion or entitlement has been announced/);
- assert.match(coin,/The new ARCY token has not been launched/);
- assert.match(coin,/No official new contract, sale, trading pool, exchange listing, price or launch date has been announced/);
+ assert.match(coin,/The previous ARCY token on Arc is no longer affiliated with the current project/);
+ assert.match(coin,/No official migration has been announced/);
+ assert.match(coin,/The new ARCY token has not launched yet/);
+ assert.match(coin,/Official contract and launch details will be shared through our official channels when available/);
  assert.match(coin,/Arc, Ethereum and Robinhood Chain/);
 });
 test('Coin status page has verified outgoing evidence and does not impersonate a launch announcement',()=>{
@@ -36,6 +36,6 @@ test('Main website remains ARCY SEARCH but links crawlably to truthful coin-stat
 test('Updated sitemap and Transparency link the ARCY coin status page without changing research endpoints',()=>{
  assert.match(map,/<loc>https:\/\/www\.arcyusdc\.xyz\/arcy-coin\.html<\/loc>/);
  assert.match(trans,/href="\/arcy-coin\.html"/);
- assert.match(trans,/Official notice — no new token launch/);
- assert.match(trans,/ARCY SEARCH has no current affiliation with, responsibility for, or operational involvement in the legacy ARCY token on Arc/);
+ assert.match(trans,/Current project status/);
+ assert.match(trans,/The previous ARCY token on Arc is no longer affiliated with the current project/);
 });
