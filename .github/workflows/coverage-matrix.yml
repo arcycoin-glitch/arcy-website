@@ -18,6 +18,16 @@ jobs:
         with:
           node-version: '22'
       - run: MATRIX_OUT=/tmp/matrix.json node scripts/coverage-matrix.cjs
+      - name: Publish summary as annotations (readable through the checks API)
+        run: |
+          node -e '
+          const s=require("/tmp/matrix.json").summary;
+          const out=(t,o)=>console.log("::notice title="+t+"::"+JSON.stringify(o));
+          out("MATRIX_OVERALL",{generatedAt:s.generatedAt,tokens:s.tokens,rows:s.rows,overall:s.overall,bySection:s.bySection});
+          out("MATRIX_FIELDS",s.byField);
+          const rows=require("/tmp/matrix.json").rows,t={};for(const r of rows)t[r.tier]=(t[r.tier]||0)+1;
+          out("MATRIX_TIERS",t);
+          '
       - uses: actions/upload-artifact@v4
         with:
           name: coverage-matrix-production
