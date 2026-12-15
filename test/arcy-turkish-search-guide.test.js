@@ -14,7 +14,9 @@ test('Turkish token research guide is canonical, source-linked and honest on ris
  assert.match(page,/href="\/#search"/);
  assert.match(page,/href="\/transparency\.html"/);
  assert.match(page,/href="\/arcy-coin\.html"/);
- assert.match(page,/Eski tokenın otomatik olarak yeni tokena dönüşeceği/);
+ assert.match(page,/Arc ağındaki eski ARCY tokenıyla hiçbir güncel bağlantısı, operasyonel ilişkisi veya sorumluluğu yoktur/);
+ assert.match(page,/Yeni ARCY tokenının lansmanı henüz yapılmamıştır/);
+ assert.match(page,/Herhangi bir geçiş, takas, dönüşüm veya hak sahipliği duyurulmamıştır/);
  assert.match(page,/bağımsız güvenlik denetimi, yatırım tavsiyesi, token fiyatı veya kâr garantisi vermez/);
  assert.doesNotMatch(page,/0x73e5F588d27d6B5EC89C89c82692D1E7fECBd38b/);
  const schema=page.match(/<script type="application\/ld\+json">([\s\S]+?)<\/script>/);
