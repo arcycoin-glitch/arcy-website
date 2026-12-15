@@ -9,9 +9,10 @@ const html=read('transparency.html'),site=read('v8-premium.js'),home=read('index
 const contract='0x73e5F588d27d6B5EC89C89c82692D1E7fECBd38b';
 test('transparency states upcoming launch without presenting legacy contract as new token',()=>{
  assert.match(html,/Transparency &amp;/);
- assert.match(html,/Upcoming token details/);
- assert.match(html,/previous Arc token is a separate existing asset/);
- assert.match(html,/no migration or exchange is implied/);
+ assert.match(html,/Official notice — no new token launch/);
+ assert.match(html,/The new ARCY token has not been launched/);
+ assert.match(html,/ARCY SEARCH has no current affiliation with, responsibility for, or operational involvement in the legacy ARCY token on Arc/);
+ assert.match(html,/No migration, swap, conversion or entitlement has been announced/);
  assert.ok(!html.includes(contract), 'retired Arc contract must not be advertised as new token');
  assert.ok(html.includes('https://github.com/arcycoin-glitch/arcy-website/actions'));
  assert.ok(html.includes('https://github.com/arcycoin-glitch/arcy-website/issues'));
@@ -24,8 +25,11 @@ test('transparency avoids unsupported audit, profit and data-coverage claims',()
  assert.match(html,/not.*trust badge/i);
  assert.match(html,/do not present a third-party audit/i);
  assert.match(html,/up to 20 checks/);
- assert.match(html,/not.*independent source confirmations/i);
- assert.match(html,/disabled until data-display and JSON-delivery permissions/i);
+ assert.match(html,/Different sorting modes are <strong>not<\/strong> independent confirmations/i);
+ assert.match(html,/Scheduled dates and amounts are not proof of execution/i);
+ assert.match(html,/Active — coverage limited by evidence/);
+ assert.match(html,/Rankings are subject to identity, liquidity, activity and risk gates/);
+ assert.match(html,/fewer than ten candidates may qualify/);
  assert.match(html,/or promise profit/i);
  assert.match(html,/The previously linked X account @Arcy_usdc is inactive/);
  assert.doesNotMatch(html,/audited and secure|guaranteed profits|all 20 metrics verified/i);
