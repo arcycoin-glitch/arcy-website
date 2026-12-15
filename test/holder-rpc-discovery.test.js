@@ -67,12 +67,10 @@ test('deployment search is checkpointed and resumes after a budget stop or resta
  });
 });
 
-test('cost bound: a deployment span above ARC_HOLDER_RPC_DISCOVERY_MAX_BLOCKS is an explicit blocker, never a partial snapshot',async()=>{
+test('no total-age bound: the retired ARC_HOLDER_RPC_DISCOVERY_MAX_BLOCKS cannot reject a contract',async()=>{
  const sim=chain({a:A,transfers});
  await harness(sim,async()=>{
-  const {error,seen,r}=await drive(A);assert.equal(r,undefined);
-  assert.equal(error?.code,'HOLDER_RPC_DISCOVERY_SPAN_EXCEEDED',JSON.stringify(seen));assert.equal(sim.calls.getLogs.length,0,'no log scan started');
-  assert.equal(await storage.snapshot(A+'-candidates'),null);
+  const {r,seen}=await drive(A);assert.ok(r?.value,JSON.stringify(seen));assert.equal(r.value.holderCount,3);
  },{ARC_HOLDER_RPC_DISCOVERY_MAX_BLOCKS:'1000'});
 });
 
@@ -148,51 +146,12 @@ test('checkpoint validation rejects malformed RPC discovery state',()=>{
 
 test('RPC discovery module ships inside the worker image closure',()=>{
  const docker=require('node:fs').readFileSync(path.join(__dirname,'..','Dockerfile.holder-worker'),'utf8');assert.match(docker,/^COPY lib \.\/lib$/m);
- assert.ok(RD.maxSpan()===RD.DEFAULT_MAX_SPAN&&RD.DEFAULT_MAX_SPAN<=RD.HARD_MAX_SPAN);
+ assert.equal(RD.repinLag(),RD.DEFAULT_REPIN_LAG);
 });
 
-test('benchmarked span allowance is identity-bound: exact address AND exact deployment block, never above its own bound',()=>{
- const syrup='0x0dc6b79f3c3854e4d74514fd4d29be6c96beee39',e=RD.BENCHMARKED_SPANS[syrup];
- assert.ok(Object.isFrozen(RD.BENCHMARKED_SPANS)&&Object.isFrozen(e));
- assert.ok(e.maxSpan>RD.DEFAULT_MAX_SPAN&&e.maxSpan<=RD.HARD_MAX_SPAN);
- assert.equal(RD.allowedSpan(syrup,e.deployBlock),e.maxSpan);
- assert.equal(RD.allowedSpan(syrup.toUpperCase().replace('0X','0x'),e.deployBlock),e.maxSpan);
- assert.equal(RD.allowedSpan(syrup,e.deployBlock+1),RD.DEFAULT_MAX_SPAN,'different deployment block: global bound');
- assert.equal(RD.allowedSpan(A,e.deployBlock),RD.DEFAULT_MAX_SPAN,'different address: global bound');
- const mk=span=>({deploySearch:{head:e.deployBlock+span-1},deployBlock:e.deployBlock,addresses:[]});
- const ok=RD.handoff(mk(10008621),[],syrup);
- assert.equal(ok.phase,'READ');assert.equal(ok.discoveryIndexedBlock,e.deployBlock-1);
- assert.deepEqual(ok.discoverySpanAllowance,{deployBlock:e.deployBlock,span:10008621,maxSpan:e.maxSpan,basis:'BENCHMARKED_EXACT_RECONCILIATION'});
- assert.throws(()=>RD.handoff(mk(e.maxSpan+1),[],syrup),x=>x.code==='HOLDER_RPC_DISCOVERY_SPAN_EXCEEDED'&&x.maxSpan===e.maxSpan);
- assert.throws(()=>RD.handoff(mk(10008621),[],A),x=>x.code==='HOLDER_RPC_DISCOVERY_SPAN_EXCEEDED'&&x.maxSpan===RD.DEFAULT_MAX_SPAN);
- assert.deepEqual(Object.keys(RD.BENCHMARKED_SPANS).sort(),['0x0dc6b79f3c3854e4d74514fd4d29be6c96beee39','0x178b01f61cbea1d2a5581fe1621be607835ec349','0x29316db42ff99f640fd4d1bb169635b6318cd430','0x70857041fef0ced97f9e01e7ccc21889afe3f6f4','0xbbe6aab0ed76e90aea0d1cd978ec231c8adcdf8b'],'only benchmarked contracts (XAUM #262, CRA PR #316, each with exact-reconciliation evidence)');
- for(const [k,v] of Object.entries(RD.BENCHMARKED_SPANS)){assert.ok(Object.isFrozen(v)&&v.maxSpan>RD.DEFAULT_MAX_SPAN&&v.maxSpan<=RD.HARD_MAX_SPAN,k);assert.equal(RD.allowedSpan(k,v.deployBlock-1),RD.DEFAULT_MAX_SPAN);}
- const gbpa='0xbbe6aab0ed76e90aea0d1cd978ec231c8adcdf8b',g=RD.BENCHMARKED_SPANS[gbpa];
- assert.equal(RD.handoff({deploySearch:{head:g.deployBlock+18556172-1},deployBlock:g.deployBlock,addresses:[]},[],gbpa).phase,'READ');
- assert.throws(()=>RD.handoff({deploySearch:{head:g.deployBlock+18556172-1},deployBlock:g.deployBlock,addresses:[]},[],syrup),x=>x.code==='HOLDER_RPC_DISCOVERY_SPAN_EXCEEDED','one contract\'s allowance never applies to another');
- const within=RD.handoff(mk(5000),[],A);assert.equal(within.discoverySpanAllowance,undefined,'normal spans carry no allowance marker');
-});
-test('#262 XAUM benchmarked span: applies only to the exact recorded deployment block, never above HARD_MAX_SPAN',()=>{
- const xaum='0x178b01f61cbea1d2a5581fe1621be607835ec349',e=RD.BENCHMARKED_SPANS[xaum];
- assert.ok(Object.isFrozen(e));assert.equal(e.deployBlock,19784073);
- assert.equal(RD.allowedSpan(xaum,19784073),14000000);assert.ok(14000000>11880053,'covers the benchmarked span');
- assert.equal(RD.allowedSpan(xaum,19784074),RD.DEFAULT_MAX_SPAN,'any other deployment block: global bound');
- assert.ok(e.maxSpan<=RD.HARD_MAX_SPAN);
- // a span beyond the benchmarked allowance is still refused (cost bound remains enforced)
- assert.throws(()=>RD.handoff({deploySearch:{head:19784073+15000000},deployBlock:19784073,addresses:[]},[],xaum),e=>e.code==='HOLDER_RPC_DISCOVERY_SPAN_EXCEEDED');
- const s=RD.handoff({deploySearch:{head:31664125},deployBlock:19784073,addresses:[]},[],xaum);
- assert.equal(s.phase,'READ');assert.equal(s.discoverySpanAllowance.basis,'BENCHMARKED_EXACT_RECONCILIATION');
-});
 
-test('PR #316 CRA benchmarked span: exact deployment block only; proof span covered; beyond maxSpan still refused',()=>{
- const cra='0x70857041fef0ced97f9e01e7ccc21889afe3f6f4',e=RD.BENCHMARKED_SPANS[cra];
- assert.ok(Object.isFrozen(e));assert.equal(e.deployBlock,21139514);assert.ok(e.maxSpan>11255647&&e.maxSpan<=RD.HARD_MAX_SPAN);
- assert.equal(RD.allowedSpan(cra,21139515),RD.DEFAULT_MAX_SPAN,'any other deployment block: global bound');
- assert.equal(RD.handoff({deploySearch:{head:32395161},deployBlock:21139514,addresses:[]},[],cra).phase,'READ');
- assert.throws(()=>RD.handoff({deploySearch:{head:21139514+e.maxSpan+1},deployBlock:21139514,addresses:[]},[],cra),x=>x.code==='HOLDER_RPC_DISCOVERY_SPAN_EXCEEDED');
-});
-test('PR #316 ARCANUS benchmarked span: exact deployment block only',()=>{
- const a='0x29316db42ff99f640fd4d1bb169635b6318cd430',e=RD.BENCHMARKED_SPANS[a];
- assert.equal(e.deployBlock,21186598);assert.ok(e.maxSpan>11219718);assert.equal(RD.allowedSpan(a,21186599),RD.DEFAULT_MAX_SPAN);
- assert.equal(RD.handoff({deploySearch:{head:32406316},deployBlock:21186598,addresses:[]},[],a).phase,'READ');
+test('handoff accepts any valid span without per-token exceptions and rejects an impossible range',()=>{
+ for(const span of [1,10000001,33441504,120000000]){const s=RD.handoff({deployBlock:11468219,deploySearch:{head:11468219+span-1},addresses:[]},[]);assert.equal(s.phase,'READ');assert.equal(s.discoveryIndexedBlock,11468218);}
+ assert.throws(()=>RD.handoff({deployBlock:10,deploySearch:{head:9},addresses:[]},[]),{code:'HOLDER_RPC_DISCOVERY_INVALID_RANGE'});
+ assert.equal(RD.BENCHMARKED_SPANS,undefined);
 });
