@@ -9,10 +9,12 @@ const html=read('transparency.html'),site=read('v8-premium.js'),home=read('index
 const contract='0x73e5F588d27d6B5EC89C89c82692D1E7fECBd38b';
 test('transparency states upcoming launch without presenting legacy contract as new token',()=>{
  assert.match(html,/Transparency &amp;/);
- assert.match(html,/Official notice — no new token launch/);
- assert.match(html,/The new ARCY token has not been launched/);
- assert.match(html,/ARCY SEARCH has no current affiliation with, responsibility for, or operational involvement in the legacy ARCY token on Arc/);
- assert.match(html,/No migration, swap, conversion or entitlement has been announced/);
+ assert.match(html,/Current project status/);
+ assert.match(html,/The new ARCY token has not launched yet/);
+ assert.match(html,/The previous ARCY token on Arc is no longer affiliated with the current project/);
+ assert.match(html,/No official new token contract or migration has been announced/);
+ assert.equal((html.match(/The previous ARCY token on Arc/g)||[]).length,1,'mention previous token only once');
+ assert.doesNotMatch(html,/no new token launch|responsibility for, or operational involvement/i);
  assert.ok(!html.includes(contract), 'retired Arc contract must not be advertised as new token');
  assert.ok(html.includes('https://github.com/arcycoin-glitch/arcy-website/actions'));
  assert.ok(html.includes('https://github.com/arcycoin-glitch/arcy-website/issues'));
