@@ -6,7 +6,7 @@ const refresh=require('../lib/holder-refresh'),worker=require('../lib/holder-can
 const a=n=>'0x'+n.toString(16).padStart(40,'0');
 test('stable retry policy keeps deterministic RPC contract blockers separate from transient failures',()=>{
  assert.equal(refresh.stableFailureDelay('GETTER_REVERTED'),6*3600000);
- assert.equal(refresh.stableFailureDelay('HOLDER_RPC_DISCOVERY_SPAN_EXCEEDED'),12*3600000);
+ assert.equal(refresh.stableFailureDelay('HOLDER_RPC_DISCOVERY_SPAN_EXCEEDED'),0);
  for(const c of ['RPC_RATE_LIMIT','UPSTREAM_TIMEOUT','HOLDER_WORKER_BUDGET_EXHAUSTED','EXPLORER_COOLDOWN','HOLDER_SUPPLY_RECONCILIATION_FAILED'])assert.equal(refresh.stableFailureDelay(c),0);
 });
 test('getter revert remains FAILED, is recorded and requeued after six hours instead of hot-looping',async()=>{
@@ -26,16 +26,13 @@ test('getter revert remains FAILED, is recorded and requeued after six hours ins
   assert.ok(Math.abs(queue[0].at-jobs.at(-1).payload.retryAt)<1500,'Durable job retryAt and queue agree');
  }finally{[worker.advance,storage.enqueue,storage.setJob,core.rpc]=orig;}
 });
-test('exceeded discovery span preserves guard and schedules long bounded recheck',async()=>{
- const orig=[worker.advance,storage.enqueue,storage.setJob],q=[],jobs=[];
- worker.advance=async()=>{throw Object.assign(Error('10m-block scan cap exceeded'),{code:'HOLDER_RPC_DISCOVERY_SPAN_EXCEEDED'})};
+test('the retired discovery-span code has no long parking delay: it retries on the ordinary failure schedule',async()=>{
+ const orig=[worker.advance,storage.enqueue,storage.setJob],q=[];
+ worker.advance=async()=>{throw Object.assign(Error('legacy'),{code:'HOLDER_RPC_DISCOVERY_SPAN_EXCEEDED'})};
  storage.enqueue=async(address,at)=>{q.push(at);return true};
- storage.setJob=async(address,payload)=>{jobs.push(payload);return true};
+ storage.setJob=async()=>true;
  try{
   const now=Date.now(),r=await refresh.run({addresses:[a(60002)],budgetMs:10000});
-  assert.equal(r.length,1);assert.equal(r[0].state,'FAILED');
-  assert.equal(r[0].reasonCode,'HOLDER_RPC_DISCOVERY_SPAN_EXCEEDED');
-  assert.ok(q[0]-now>=12*3600000-1000&&q[0]-now<=12*3600000+1000);
-  assert.ok(Math.abs(q[0]-jobs.at(-1).retryAt)<1500);
+  assert.equal(r[0].state,'FAILED');assert.ok(q[0]-now<=31*60000,'bounded by the normal backoff, not 12 h');
  }finally{[worker.advance,storage.enqueue,storage.setJob]=orig;}
 });

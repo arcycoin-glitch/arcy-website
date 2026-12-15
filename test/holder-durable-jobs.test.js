@@ -26,7 +26,7 @@ const run=()=>refresh.run({limit:1,budgetMs:20000});
 
 test('a durably FAILED job survives a worker restart and keeps the status DEGRADED until it is really retried',async()=>{
  for(const a of [A,B])assert.equal(await storage.enqueue(a,later()),true);
- await storage.setJob(A,{state:'FAILED',reasonCode:'HOLDER_RPC_DISCOVERY_SPAN_EXCEEDED',retryAt:later()});
+ await storage.setJob(A,{state:'FAILED',reasonCode:'GETTER_REVERTED',retryAt:later()}); // (span-blocked jobs are released early; see holder-deep-scan.test.js)
  await storage.setJob(B,{state:'READY'});
  assert.deepEqual(Object.keys(await storage.jobIndex()).sort(),[A,B]);
  // Restart: empty in-process counters, nothing due.
@@ -35,7 +35,7 @@ test('a durably FAILED job survives a worker restart and keeps the status DEGRAD
  await run();
  const w=status.holderWorker(diag(),Date.now());
  assert.equal(w.state,'DEGRADED');assert.equal(w.reasonCode,'HOLDER_JOBS_FAILED');assert.equal(w.backlog.failing,1);
- assert.deepEqual(w.jobs.failingReasons,{HOLDER_RPC_DISCOVERY_SPAN_EXCEEDED:1});
+ assert.deepEqual(w.jobs.failingReasons,{GETTER_REVERTED:1});
  assert.doesNotMatch(JSON.stringify(w),/0x[0-9a-f]{40}/i);
  // A READY job is never imported as a failure, and nothing is counted as a served slice.
  assert.equal(P.get(B)?.lastState??null,null);assert.equal(P.get(A).slices,0);assert.equal(P.snapshot().totals.failed,0);
